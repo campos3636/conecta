@@ -124,8 +124,43 @@
     const saveProfileButton = node('button', {type:'submit', class:'primary', text:'Salvar perfil'});
     const profileForm = node('form', {id:'account-profile-form', class:'account-form'}, [profileDisplay.wrapper, profileUsername.wrapper, avatarGrid, saveProfileButton]);
     const signOut = node('button', {type:'button', id:'account-signout', class:'danger', text:'Sair da conta'});
+    const photo = node('img', {id:'profile-photo', alt:'Foto do perfil', hidden:'', width:'96', height:'96'});
+    const photoFallback = node('div', {id:'profile-photo-fallback', text:'🦊'});
+    const photoInput = node('input', {id:'profile-photo-input', type:'file', accept:'image/jpeg,image/png,image/webp', 'aria-label':'Escolher foto do perfil'});
+    const photoRemove = node('button', {id:'profile-photo-remove', type:'button', class:'small', text:'Remover foto'});
+    const photoSection = node('section', {class:'account-section'}, [node('h3', {text:'Foto do perfil'}), node('p', {text:'Sua foto é pública. JPEG, PNG ou WebP, até 5 MiB.'}), photo, photoFallback, photoInput, photoRemove]);
+    photo.addEventListener('error', () => { photo.hidden = true; photoFallback.hidden = false; });
+    function renderPhoto(publicProfile) {
+      photoFallback.textContent = AVATARS.find(item => item.id === publicProfile?.avatar)?.icon || '🎮';
+      const url = root.CamposProfileImage?.avatarURL(root.CAMPOS_ACCOUNTS_CONFIG, publicProfile?.avatarPath);
+      photo.hidden = !url; photoFallback.hidden = Boolean(url); photoRemove.disabled = !url;
+      if (url) { if (photo.getAttribute('src') !== url) photo.src = url; }
+      else photo.removeAttribute('src');
+    }
+    let photoBusy = false;
+    async function changePhoto(removing) {
+      if (photoBusy) return;
+      const owner = account.getSnapshot().userId;
+      const file = photoInput.files?.[0];
+      if (!removing && !file) return;
+      photoBusy = true; photoInput.disabled = true; photoRemove.disabled = true;
+      message('Salvando foto…');
+      try {
+        const api = root.CamposProfileImage;
+        const saved = removing ? await api.removeAvatar({account,expectedUserId:owner}) : await api.replaceAvatar({account,file,expectedUserId:owner});
+        if (account.getSnapshot().userId !== owner) return;
+        renderPhoto(saved); onPublicProfileChanged(saved); message(removing ? 'Foto removida.' : 'Foto salva.');
+      } catch (error) {
+        if (account.getSnapshot().userId === owner) message(MESSAGES[error?.code] || 'Não foi possível salvar a foto. Use JPEG, PNG ou WebP sem animação, até 5 MiB.');
+      } finally {
+        photoBusy = false; photoInput.disabled = false; photoInput.value = '';
+        photoRemove.disabled = !account.getSnapshot().profile?.avatarPath;
+      }
+    }
+    photoInput.addEventListener('change', () => changePhoto(false));
+    photoRemove.addEventListener('click', () => changePhoto(true));
     const passwordSection = node('section', {class:'account-section'}, [node('h3', {text:'Alterar senha'}), reset.element]);
-    const profile = node('section', {id:'account-profile', class:'account-section', hidden:''}, [node('h3', {text:'Perfil público'}), profileForm, passwordSection, signOut]);
+    const profile = node('section', {id:'account-profile', class:'account-section', hidden:''}, [node('h3', {text:'Perfil público'}), photoSection, profileForm, passwordSection, signOut]);
 
     panel.append(node('div', {class:'account-head'}, [title, closeButton]), status, note, themes, soundsSection, saveState, guest, profile);
     doc.body.append(panel);
@@ -237,6 +272,7 @@
       }
       wasAuthenticated = Boolean(authenticated);
       if (!authenticated) {
+        renderPhoto(null);
         status.textContent = snapshot.status === 'unconfigured' ? 'Contas ainda não configuradas neste site. Você continua como convidado.'
           : snapshot.status === 'confirmation-required' ? 'Confirme seu e-mail para ativar a conta.'
           : snapshot.status === 'reauth-required' ? 'Sessão expirada. Entre novamente para salvar no servidor.'
@@ -248,6 +284,7 @@
         return;
       }
       status.textContent = 'Conta @' + snapshot.profile.username;
+      renderPhoto(snapshot.profile);
       trigger.textContent = snapshot.profile.displayName || '@' + snapshot.profile.username;
       if (renderedUserId !== snapshot.userId) {
         renderedUserId = snapshot.userId;

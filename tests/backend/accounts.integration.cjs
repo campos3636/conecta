@@ -1,7 +1,7 @@
 const {test,before,after} = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const {createBackendFixture} = require('../helpers/backend.cjs');
+const {createBackendFixture,localConfiguration} = require('../helpers/backend.cjs');
 let db;
 before(async () => { db = await createBackendFixture(); });
 after(async () => { await db?.cleanup(); });
@@ -59,4 +59,36 @@ test('database limits exact username searches on the server', async () => {
   for (let i=0;i<30;i++) assert.equal((await limited.rpc('find_profile',{username:db.B.username})).ok,true);
   const rejected = await limited.rpc('find_profile',{username:db.B.username});
   assert.equal(rejected.ok,false); assert.equal(rejected.body.message,'RATE_LIMITED');
+});
+
+test('avatar storage enforces owner writes, immutable objects and private listing', async () => {
+  const config = localConfiguration();
+  const path = db.A.id + '/' + crypto.randomUUID() + '.png';
+  const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
+  async function upload(actor,name,body=bytes,type='image/png',method='POST') {
+    return fetch(config.url+'/storage/v1/object/calls-avatars/'+name,{method,headers:{apikey:config.publicKey,Authorization:'Bearer '+actor.token,'Content-Type':type,'x-upsert':'false'},body,signal:AbortSignal.timeout(15000)});
+  }
+  assert.equal((await upload(db.B,path)).ok,false,'B cannot write A folder');
+  assert.equal((await upload(db.anonymous,path)).ok,false);
+  assert.equal((await upload(db.A,path)).ok,true,'Owner upload succeeds');
+  assert.equal((await upload(db.A,path)).ok,false,'Existing objects cannot be overwritten');
+  assert.equal((await upload(db.A,path,bytes,'image/png','PUT')).ok,false);
+  assert.equal((await upload(db.A,db.A.id+'/'+crypto.randomUUID()+'.png',Buffer.alloc(262145))).ok,false);
+  assert.equal((await upload(db.A,db.A.id+'/'+crypto.randomUUID()+'.svg',Buffer.from('<svg/>'),'image/svg+xml')).ok,false);
+  const known = await fetch(config.url+'/storage/v1/object/public/calls-avatars/'+path);
+  assert.equal(known.ok,true,'Known public URL works without authentication');
+  assert.deepEqual(Buffer.from(await known.arrayBuffer()),bytes);
+  for (const actor of [db.anonymous,db.B]) {
+    const list = await actor.request('/storage/v1/object/list/calls-avatars',{method:'POST',body:{prefix:db.A.id,limit:100}});
+    assert.ok(!list.ok || list.body.length===0,'No enumeration of photos');
+  }
+  assert.equal((await db.A.rpc('save_my_profile',{patch:{avatarPath:path}})).ok,true);
+  assert.equal((await db.B.rpc('save_my_profile',{patch:{avatarPath:path}})).ok,false,'Cannot claim another owner photo');
+  assert.equal((await db.A.rpc('save_my_profile',{patch:{avatarPath:db.A.id+'/'+crypto.randomUUID()+'.png'}})).ok,false,'Object must exist');
+  assert.equal((await db.A.rpc('save_my_profile',{patch:{avatarPath:'https://evil.example/photo.png'}})).ok,false);
+  await db.B.request('/storage/v1/object/calls-avatars',{method:'DELETE',body:{prefixes:[path]}});
+  assert.equal((await fetch(config.url+'/storage/v1/object/public/calls-avatars/'+path)).ok,true,'Another owner cannot delete');
+  assert.equal((await db.A.rpc('save_my_profile',{patch:{avatarPath:null}})).ok,true);
+  assert.equal((await db.A.request('/storage/v1/object/calls-avatars',{method:'DELETE',body:{prefixes:[path]}})).ok,true);
+  assert.equal((await fetch(config.url+'/storage/v1/object/public/calls-avatars/'+path)).ok,false);
 });

@@ -9,6 +9,10 @@
   const AVATARS = ['gamepad','headset','fox','cat','robot','rocket','ghost','panda'];
   const RPCS = ['save_my_profile','save_my_preferences','find_profile','register_call_identity','resolve_call_identity','revoke_my_call_identity','list_my_friends','request_friend','respond_friend'];
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const AVATAR_PATH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(webp|jpg|png)$/;
+  const AVATAR_TYPES = ['image/jpeg','image/png','image/webp'];
+  const AVATAR_BUCKET = 'calls-avatars';
+  const AVATAR_MAX_BYTES = 256 * 1024;
   const SAFE_CODES = ['DISPOSED','NOT_CONFIGURED','ACCOUNT_CHANGED','AUTH_REQUIRED','INVALID_PROFILE','INVALID_USERNAME','INVALID_PREFERENCES','INVALID_AVATAR','BAD_RESPONSE','RATE_LIMITED','COOLDOWN','INVALID_ACTION','USERNAME_TAKEN','INVALID_CREDENTIALS','CONFIRM_EMAIL','WEAK_PASSWORD','REQUEST_FAILED'];
   let sdkPromise;
   function failure(code) { const error = new Error(code); error.code=code; return error; }
@@ -91,7 +95,7 @@
       if (client) return client;
       if (!clientPromise) clientPromise=Promise.resolve().then(()=>clientFactory(settings,{storageKey:STORAGE_KEY,redirectUrl:callbackURL()})).then(value=>{
         alive();
-        if (!value?.auth || !value.from || !value.rpc) throw failure('BAD_RESPONSE');
+        if (!value?.auth || !value.from || !value.rpc || !value.storage) throw failure('BAD_RESPONSE');
         client=value;
         subscription=value.auth.onAuthStateChange(onAuth).data.subscription;
         return value;
@@ -233,6 +237,28 @@
         const version=generation;
         const values=preferences(await rpc('save_my_preferences',{patch},{expectedUserId}));guard(version);
         publish({...snapshot,preferences:values});return clone(values);
+      },
+      async uploadAvatar(path,blob,{expectedUserId}={}) {
+        const bound = await access(expectedUserId);
+        if (typeof path !== 'string' || !AVATAR_PATH.test(path) || !path.startsWith(bound.id+'/') || !blob || !AVATAR_TYPES.includes(blob.type) || !blob.size || blob.size>AVATAR_MAX_BYTES) throw failure('INVALID_AVATAR');
+        const extension = {'image/webp':'.webp','image/png':'.png','image/jpeg':'.jpg'}[blob.type];
+        if (!path.endsWith(extension)) throw failure('INVALID_AVATAR');
+        try {
+          const response = await fetcher(settings.url+'/storage/v1/object/'+AVATAR_BUCKET+'/'+path,{method:'POST',headers:{apikey:settings.publishableKey,Authorization:'Bearer '+bound.token,'Content-Type':blob.type,'x-upsert':'false'},body:blob,signal:AbortSignal.timeout(8000)});
+          guard(bound.version);
+          if (!response.ok) throw failure('REQUEST_FAILED');
+          return path;
+        } catch(error) { guard(bound.version); throw safeError(error); }
+      },
+      async deleteAvatar(path,{expectedUserId}={}) {
+        const bound = await access(expectedUserId);
+        if (typeof path !== 'string' || !AVATAR_PATH.test(path) || !path.startsWith(bound.id+'/')) throw failure('INVALID_AVATAR');
+        try {
+          const response = await fetcher(settings.url+'/storage/v1/object/'+AVATAR_BUCKET,{method:'DELETE',headers:{apikey:settings.publishableKey,Authorization:'Bearer '+bound.token,'Content-Type':'application/json'},body:JSON.stringify({prefixes:[path]}),signal:AbortSignal.timeout(8000)});
+          guard(bound.version);
+          if (!response.ok) throw failure('REQUEST_FAILED');
+          return true;
+        } catch(error) { guard(bound.version); throw safeError(error); }
       },
       rpc,
       dispose() {
