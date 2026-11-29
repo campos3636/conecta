@@ -33,6 +33,8 @@ let screenSession = null;
 let captureRequest = null;
 const SCREEN_CONNECT_TIMEOUT = 12000, SCREEN_MAX_RETRIES = 2;
 const profiles = new Map();
+const verifiedProfiles = new Map(), identityAttempts = new Map();
+let callIdentity = null, localIdentityReference = null;
 const AVATARS = [
   {id:'gamepad', icon:'🎮', name:'Controle'}, {id:'headset', icon:'🎧', name:'Fone'},
   {id:'fox', icon:'🦊', name:'Raposa'}, {id:'cat', icon:'🐱', name:'Gato'},
@@ -43,10 +45,10 @@ let selectedAvatar = 'gamepad';
 try { selectedAvatar = normalizeProfile({avatar:safeStorage.getItem('campos-avatar')}).avatar; } catch {}
 
 function normalizeProfile(profile) {
-  return {avatar:AVATARS.some(item => item.id === profile?.avatar) ? profile.avatar : 'gamepad', cameraOn:profile?.cameraOn === true, micOn:profile?.micOn !== false};
+  return {avatar:AVATARS.some(item => item.id === profile?.avatar) ? profile.avatar : 'gamepad', cameraOn:profile?.cameraOn === true, micOn:profile?.micOn !== false, reference:typeof profile?.reference === 'string' && /^[0-9a-f-]{36}$/i.test(profile.reference) ? profile.reference : null};
 }
 function localProfile() {
-  return {avatar:selectedAvatar, cameraOn, micOn:localStream?.getAudioTracks()[0]?.enabled !== false};
+  return {avatar:selectedAvatar, cameraOn, micOn:localStream?.getAudioTracks()[0]?.enabled !== false, reference:localIdentityReference};
 }
 function refreshParticipant(id) {
   const tile = document.getElementById('video-' + id);
@@ -56,12 +58,48 @@ function refreshParticipant(id) {
   tile.querySelector('.avatar-icon').textContent = avatar.icon;
   tile.querySelector('.avatar-name').textContent = members.get(id) || 'Participante';
   tile.querySelector('.avatar-state').textContent = profile.cameraOn ? 'Conectando câmera…' : 'Câmera desligada';
+  const verified = (peer?.id === id || mediaLinks.has(id)) ? verifiedProfiles.get(id) : null;
+  const identityLabel = tile.querySelector('.identity-status');
+  if (identityLabel) identityLabel.textContent = verified ? '@' + verified.username + ' · Conta verificada' : identityAttempts.has(id) ? 'Validando conta…' : 'Convidado';
+  const photo = tile.querySelector('.profile-photo');
+  const photoURL = verified ? window.CamposProfileImage?.avatarURL(window.CAMPOS_ACCOUNTS_CONFIG, verified.avatarPath) : null;
+  if (photo) {
+    if (photoURL) { if (photo.getAttribute('src') !== photoURL) { photo.hidden = false; photo.src = photoURL; } }
+    else { photo.hidden = true; photo.removeAttribute('src'); }
+    tile.querySelector('.avatar-icon').hidden = !photo.hidden;
+  }
+  if (verified) tile.querySelector('.avatar-name').textContent = verified.displayName;
   tile.querySelector('.tile-name').textContent = (members.get(id) || 'Participante') + (peer?.id === id ? ' (você)' : '') + (profile.micOn ? '' : ' · 🔇');
   const video = tile.querySelector('video');
   const showVideo = profile.cameraOn && video.readyState >= 2 && video.videoWidth > 0;
   tile.classList.toggle('camera-visible', showVideo);
 }
-function setProfile(id, profile) { profiles.set(id, normalizeProfile(profile)); refreshParticipant(id); }
+function setProfile(id, profile) {
+  const normalized = normalizeProfile(profile);
+  profiles.set(id, normalized); refreshParticipant(id);
+  if (!normalized.reference || !callIdentity) { verifiedProfiles.delete(id); identityAttempts.delete(id); refreshParticipant(id); return; }
+  resolveParticipantIdentity(id, normalized.reference);
+}
+function resolveParticipantIdentity(id, reference) {
+  const attempt = {}; identityAttempts.set(id,attempt); refreshParticipant(id);
+  const activePeer = peer;
+  let timer;
+  const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null),3000); });
+  Promise.race([callIdentity.resolve(reference,id),timeout]).then(profile => {
+    if (peer !== activePeer || !members.has(id) || identityAttempts.get(id) !== attempt) return;
+    identityAttempts.delete(id);
+    if (profile) verifiedProfiles.set(id,profile);
+    else { verifiedProfiles.delete(id); notice('Conta não verificada agora. A chamada continua como convidado.'); }
+    refreshParticipant(id);
+  }).finally(() => clearTimeout(timer));
+}
+async function registerLocalIdentity() {
+  const activePeer = peer;
+  if (!activePeer?.id || !callIdentity) return;
+  const reference = await callIdentity.begin(activePeer.id);
+  if (peer !== activePeer) return;
+  localIdentityReference = reference; publishProfile();
+}
 function publishProfile() {
   if (!peer) return;
   setProfile(peer.id, localProfile());
@@ -319,7 +357,11 @@ function videoTile(id, name, stream, local = false) {
       const icon = document.createElement('div'); icon.className = 'avatar-icon';
       const avatarName = document.createElement('strong'); avatarName.className = 'avatar-name';
       const state = document.createElement('small'); state.className = 'avatar-state';
-      avatar.append(icon, avatarName, state); avatar.onclick = () => highlightTile(tile); tile.append(avatar);
+      const identityLabel = document.createElement('small'); identityLabel.className = 'identity-status'; identityLabel.textContent = 'Convidado';
+      const photo = document.createElement('img'); photo.className = 'profile-photo'; photo.alt = ''; photo.width = 96; photo.height = 96; photo.hidden = true;
+      photo.style.borderRadius = '50%'; photo.style.objectFit = 'cover';
+      photo.onerror = () => { photo.hidden = true; icon.hidden = false; };
+      avatar.append(photo, icon, avatarName, state, identityLabel); avatar.onclick = () => highlightTile(tile); tile.append(avatar);
     } else {
       const pending = document.createElement('div'); pending.className = 'screen-pending'; pending.textContent = 'Conectando transmissão…'; tile.append(pending); tile.classList.add('video-pending');
       if (!local) {
@@ -431,6 +473,7 @@ function sendChat(kind, content) {
   renderChat(message, true); return true;
 }
 function removeMember(id) {
+  verifiedProfiles.delete(id); identityAttempts.delete(id);
   const pending = pendingMediaCalls.get(id); if (pending) { clearTimeout(pending.timer); pendingMediaCalls.delete(id); pending.call.close(); }
   members.delete(id); memberIds.delete(id); profiles.delete(id); connections.delete(id); calls.get(id)?.close(); calls.delete(id);
   clearMediaLink(id, true); updateCount();
@@ -507,7 +550,7 @@ async function start(host) {
     // BUNDLE puts all reserved RTP tracks and the media control channel on the
     // same ICE transport. No account or new relay service is added here.
     isHost = host; const activePeer = new Peer(host ? 'conecta-room-' + roomCode : undefined, {config:{bundlePolicy:'max-bundle',iceServers:[{urls:'stun:stun.l.google.com:19302'}]}}); peer = activePeer;
-    peer.on('open', id => { if (peer !== activePeer) return; members.set(id, userName); memberIds.set(id, browserId); setProfile(id, localProfile()); if (host) { updateCount(); showMeeting(); } else setupClient(peer.connect('conecta-room-' + roomCode, {reliable:true})); });
+    peer.on('open', id => { if (peer !== activePeer) return; members.set(id, userName); memberIds.set(id, browserId); setProfile(id, localProfile()); if (host) { updateCount(); showMeeting(); } else setupClient(peer.connect('conecta-room-' + roomCode, {reliable:true})); void registerLocalIdentity(); });
     peer.on('connection', conn => { if (peer === activePeer && isHost) handleHostConnection(conn); else conn.close(); });
     peer.on('call', call => { if (peer !== activePeer || !localStream) { call.close(); return; } incomingMediaCall(call); });
     peer.on('error', err => { if (peer !== activePeer) return; console.error(err); alert(err.type === 'peer-unavailable' ? 'Sala não encontrada ou participante indisponível.' : 'Erro de conexão: ' + err.type); if ($('meeting').hidden) leave(); else notice('Erro de conexão: ' + err.type); });
@@ -589,6 +632,7 @@ async function startScreen(compatible = false, preferredSurface = 'monitor') {
   if (displayStream === stream && stream) for (const link of mediaLinks.values()) link.setScreen(stream, screenSession).catch(err => link.callbacks.onError(err));
 }
 function leave() {
+  void callIdentity?.end(); localIdentityReference = null; verifiedProfiles.clear(); identityAttempts.clear();
   const oldPeer = peer; peer = null; hostConnection = null; if (oldPeer) oldPeer.destroy();
   stopScreen(); clearInterval(placeholderTimer); placeholderTimer = null; cameraOn = false;
   for (const id of screenReceiveHealth.keys()) clearScreenHealth(screenReceiveHealth, id);
@@ -723,6 +767,7 @@ else {
 // Accounts and preferences are additive: the media connection never waits for
 // them, and any account failure leaves a fully working guest call.
 const account = window.CamposAccount?.createService({config:window.CAMPOS_ACCOUNTS_CONFIG || {}});
+if (account && window.CamposCallIdentity) callIdentity = window.CamposCallIdentity.create({account});
 const preferences = window.CamposPreferences?.createStore({
   storage:safeStorage,
   writeRemote:(userId, patch) => account.savePreferences(patch,{expectedUserId:userId})
@@ -757,13 +802,14 @@ if (preferences) {
       if (owner === 'guest') { preferences.activateGuest(); applyGuestAvatar(); return; }
       preferences.activateAccount(owner, snapshot.preferences);
       applyAccountProfile(snapshot.profile);
+      if (peer) void registerLocalIdentity();
     });
     account.start();
     if (window.CamposAccountUI) {
       window.CamposAccountUI.mount({
         account, preferences,
         beforeSignOut:async () => { if (peer) leave(); },
-        onPublicProfileChanged:applyAccountProfile
+        onPublicProfileChanged:profile => { applyAccountProfile(profile); if (peer) publishProfile(); }
       });
     }
   }
