@@ -94,3 +94,31 @@ test('avatar storage enforces owner writes, immutable objects and private listin
   assert.ok(Array.isArray(removed.body) && removed.body.some(object=>object.name===path),'Delete must return the removed object, not an empty success');
   assert.equal((await fetch(config.url+'/storage/v1/object/public/calls-avatars/'+path)).ok,false);
 });
+
+test('call identity is private, peer-bound, renewable only by its owner and revocable', async () => {
+  const peer='identity-'+crypto.randomUUID();
+  const registered=await db.A.rpc('register_call_identity',{peer_id:peer});
+  assert.equal(registered.ok,true);
+  const reference=registered.body.reference;
+  assert.match(reference,/^[0-9a-f-]{36}$/);
+  const ttl=Date.parse(registered.body.expires_at)-Date.now();
+  assert.ok(ttl>540000 && ttl<=610000);
+  const resolved=await db.anonymous.rpc('resolve_call_identity',{reference,peer_id:peer});
+  assert.equal(resolved.ok,true);assert.equal(resolved.body.id,db.A.id);
+  assert.deepEqual(Object.keys(resolved.body).sort(),['avatar','avatarPath','displayName','id','username']);
+  assert.equal((await db.anonymous.rpc('resolve_call_identity',{reference,peer_id:'forged-peer'})).body,null);
+  assert.equal((await db.B.rpc('register_call_identity',{peer_id:peer,reference})).ok,false);
+  assert.equal((await db.A.rpc('register_call_identity',{peer_id:'different-peer',reference})).ok,false);
+  const renewed=await db.A.rpc('register_call_identity',{peer_id:peer,reference});
+  assert.equal(renewed.ok,true);assert.equal(renewed.body.reference,reference);
+  assert.equal((await db.anonymous.rpc('register_call_identity',{peer_id:peer})).ok,false);
+  assert.equal((await db.A.rpc('register_call_identity',{peer_id:'x'.repeat(201)})).ok,false);
+  await db.B.rpc('revoke_my_call_identity',{reference});
+  assert.equal((await db.anonymous.rpc('resolve_call_identity',{reference,peer_id:peer})).body.id,db.A.id,'Other users cannot revoke binding');
+  assert.equal((await db.A.rpc('revoke_my_call_identity',{reference})).ok,true);
+  assert.equal((await db.anonymous.rpc('resolve_call_identity',{reference,peer_id:peer})).body,null);
+  for (const actor of [db.anonymous,db.A,db.B]) {
+    const list=await actor.request('/rest/v1/call_identities');
+    assert.ok(!list.ok || list.body.length===0,'No binding enumeration');
+  }
+});
