@@ -163,3 +163,27 @@ test('friend decline and cancellation enforce a twenty-four-hour cooldown withou
     assert.equal((await target.rpc('list_my_friends')).body.incoming.length,0);
   }
 });
+
+test('friend server rate limit and concurrent responses preserve a single legal relationship',async()=>{
+  const sender=await db.user('friendlimit'),recipient=await db.user('friendtarget');
+  const first=await sender.rpc('request_friend',{target_username:recipient.username});
+  assert.equal(first.ok,true);
+  for(let i=1;i<20;i++)assert.equal((await sender.rpc('request_friend',{target_username:recipient.username})).ok,true);
+  const limited=await sender.rpc('request_friend',{target_username:recipient.username});
+  assert.equal(limited.ok,false);assert.equal(limited.body.message,'RATE_LIMITED');
+  const id=first.body.relationship_id;
+  const results=await Promise.all([
+    recipient.rpc('respond_friend',{relationship_id:id,action:'accept'}),
+    sender.rpc('respond_friend',{relationship_id:id,action:'cancel'})
+  ]);
+  assert.equal(results.filter(result=>result.ok).length,1,'Only one competing pending transition succeeds');
+  assert.equal(await db.countCanonicalPairs(sender.id,recipient.id),1);
+  const list=await sender.rpc('list_my_friends');
+  if(list.body.friends.length){
+    const removed=await Promise.all([
+      sender.rpc('respond_friend',{relationship_id:id,action:'remove'}),
+      recipient.rpc('respond_friend',{relationship_id:id,action:'remove'})
+    ]);
+    assert.equal(removed.filter(result=>result.ok).length,1);
+  }
+});
