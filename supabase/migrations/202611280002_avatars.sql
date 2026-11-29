@@ -10,8 +10,16 @@ on conflict (id) do update set
   file_size_limit = excluded.file_size_limit,
   allowed_mime_types = excluded.allowed_mime_types;
 
--- No select policy is created: public object URLs keep working, while the
--- storage API cannot enumerate the bucket for anonymous or signed-in users.
+-- DELETE needs SELECT visibility for its row lookup/RETURNING. Limit that
+-- visibility to delete operations, never list or authenticated downloads.
+create policy avatar_select_for_own_delete on storage.objects for select to authenticated
+  using (
+    bucket_id = 'calls-avatars'
+    and calls_private.is_confirmed()
+    and (storage.foldername(name))[1] = auth.uid()::text
+    and storage.allow_any_operation(array['object.delete','object.delete_many'])
+  );
+
 drop policy if exists avatar_insert_own on storage.objects;
 create policy avatar_insert_own on storage.objects for insert to authenticated
   with check (

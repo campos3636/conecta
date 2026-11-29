@@ -78,7 +78,7 @@ test('avatar storage enforces owner writes, immutable objects and private listin
   const known = await fetch(config.url+'/storage/v1/object/public/calls-avatars/'+path);
   assert.equal(known.ok,true,'Known public URL works without authentication');
   assert.deepEqual(Buffer.from(await known.arrayBuffer()),bytes);
-  for (const actor of [db.anonymous,db.B]) {
+  for (const actor of [db.anonymous,db.A,db.B]) {
     const list = await actor.request('/storage/v1/object/list/calls-avatars',{method:'POST',body:{prefix:db.A.id,limit:100}});
     assert.ok(!list.ok || list.body.length===0,'No enumeration of photos');
   }
@@ -89,6 +89,8 @@ test('avatar storage enforces owner writes, immutable objects and private listin
   await db.B.request('/storage/v1/object/calls-avatars',{method:'DELETE',body:{prefixes:[path]}});
   assert.equal((await fetch(config.url+'/storage/v1/object/public/calls-avatars/'+path)).ok,true,'Another owner cannot delete');
   assert.equal((await db.A.rpc('save_my_profile',{patch:{avatarPath:null}})).ok,true);
-  assert.equal((await db.A.request('/storage/v1/object/calls-avatars',{method:'DELETE',body:{prefixes:[path]}})).ok,true);
+  const removed = await db.A.request('/storage/v1/object/calls-avatars',{method:'DELETE',body:{prefixes:[path]}});
+  assert.equal(removed.ok,true);
+  assert.ok(Array.isArray(removed.body) && removed.body.some(object=>object.name===path),'Delete must return the removed object, not an empty success');
   assert.equal((await fetch(config.url+'/storage/v1/object/public/calls-avatars/'+path)).ok,false);
 });
