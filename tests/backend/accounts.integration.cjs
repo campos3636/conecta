@@ -122,3 +122,44 @@ test('call identity is private, peer-bound, renewable only by its owner and revo
     assert.ok(!list.ok || list.body.length===0,'No binding enumeration');
   }
 });
+
+test('friend requests are canonical, private and require explicit recipient acceptance',async()=>{
+  assert.equal((await db.A.rpc('request_friend',{target_username:db.A.username})).ok,false);
+  const crossed=await Promise.all([
+    db.A.rpc('request_friend',{target_username:db.B.username}),
+    db.B.rpc('request_friend',{target_username:db.A.username})
+  ]);
+  assert.ok(crossed.every(result=>result.ok));
+  assert.equal(await db.countCanonicalPairs(db.A.id,db.B.id),1);
+  assert.deepEqual(crossed.map(result=>result.body.status).sort(),['incoming','outgoing']);
+  const relation=crossed[0].body.relationship_id;
+  const listA=await db.A.rpc('list_my_friends');
+  assert.equal(listA.ok,true);assert.equal(listA.body.friends.length,0);
+  const sender=listA.body.outgoing.length?db.A:db.B;
+  const recipient=sender===db.A?db.B:db.A;
+  assert.equal((await db.C.rpc('respond_friend',{relationship_id:relation,action:'accept'})).ok,false);
+  assert.equal((await sender.rpc('respond_friend',{relationship_id:relation,action:'accept'})).ok,false);
+  const third=await db.C.request('/rest/v1/friendships');
+  assert.ok(!third.ok || third.body.length===0);
+  assert.equal((await db.anonymous.rpc('list_my_friends')).ok,false);
+  assert.equal((await db.A.request('/rest/v1/friendships',{method:'POST',body:{user_low:db.A.id,user_high:db.B.id,status:'accepted'}})).ok,false);
+  assert.equal((await recipient.rpc('respond_friend',{relationship_id:relation,action:'accept'})).ok,true);
+  assert.equal((await db.A.rpc('list_my_friends')).body.friends.length,1);
+  assert.equal((await db.B.rpc('list_my_friends')).body.friends.length,1);
+  assert.equal((await db.C.rpc('respond_friend',{relationship_id:relation,action:'remove'})).ok,false);
+  assert.equal((await sender.rpc('respond_friend',{relationship_id:relation,action:'remove'})).ok,true);
+  assert.equal((await db.A.rpc('list_my_friends')).body.friends.length,0);
+});
+
+test('friend decline and cancellation enforce a twenty-four-hour cooldown without exposing history',async()=>{
+  for(const action of ['decline','cancel']){
+    const target=await db.user('cooldown');
+    const request=await db.A.rpc('request_friend',{target_username:target.username});
+    assert.equal(request.ok,true);
+    const actor=action==='decline'?target:db.A;
+    assert.equal((await actor.rpc('respond_friend',{relationship_id:request.body.relationship_id,action})).ok,true);
+    const retry=await db.A.rpc('request_friend',{target_username:target.username});
+    assert.equal(retry.ok,false);assert.equal(retry.body.message,'COOLDOWN');
+    assert.equal((await target.rpc('list_my_friends')).body.incoming.length,0);
+  }
+});
