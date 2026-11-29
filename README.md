@@ -28,6 +28,10 @@ O chat da chamada permite texto e imagens JPEG, PNG, WebP ou GIF de até 512 KB,
 
 ## Testes de desenvolvimento
 
+A base de contas está sendo desenvolvida em branch separada. `supabase/migrations` é destinado a um projeto **novo e exclusivo do Campos Calls**, antes de qualquer cadastro; a primeira migração recusa uma base com usuários existentes. Não execute esses arquivos no projeto de outro app e não reutilize suas credenciais.
+
+Os testes reais de permissões usam uma pilha Supabase/Docker descartável: `npx --yes supabase@3.4.0 start`, salvar `supabase status -o json` em arquivo fora do repositório, definir `CAMPOS_TEST_STATUS_FILE` para esse arquivo e executar `npm run test:accounts-backend`. O guard de testes recusa URLs que não sejam locais. O workflow **Account security tests** executa essa verificação em uma branch de trabalho, sem chaves de produção. Não publique o arquivo de status, pois contém credenciais exclusivamente da pilha local de testes.
+
 O site não precisa de dependências npm para rodar. Para os testes automatizados, execute `npm ci` e `npm test`. Por padrão, os testes usam o Edge instalado no Windows; `TEST_BROWSER_CHANNEL` pode selecionar outro canal compatível com Playwright.
 
 Os testes usam perfis separados, PeerJS/WebRTC reais e sinalização local com áudio/vídeo gerados, sem acessar microfone, câmera ou tela reais. Cobrem duas transmissões simultâneas, entrada de um terceiro participante, reinício da transmissão, avatares, estados de câmera/microfone, volume independente, erros de captura, modo compatível e altura da página. Verificam que o mesmo RTCPeerConnection e o mesmo transporte DTLS/SCTP são mantidos, mesmo quando novas chamadas de mídia são proibidas no teste. Padrões de vídeo e tons de 440/880 Hz verificam a separação entre câmera, voz, tela e áudio da live. Também cobrem falha em uma só direção, recuperação direta entre convidados, limite de tentativas, confirmações antigas, entradas simultâneas e rejeição de ofertas de mídia de peers não admitidos. Não substituem testes em dispositivos e redes diferentes, nem validam a captura real do sistema operacional.
