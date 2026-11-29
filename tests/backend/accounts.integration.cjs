@@ -1,0 +1,62 @@
+const {test,before,after} = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const {createBackendFixture} = require('../helpers/backend.cjs');
+let db;
+before(async () => { db = await createBackendFixture(); });
+after(async () => { await db?.cleanup(); });
+
+test('database creates defaults and keeps preferences private to their owner', async () => {
+  const own = await db.A.readPreferences(db.A.id);
+  assert.ok(own,'Signup must create the own preferences row');
+  assert.equal(own.theme,'green'); assert.equal(own.sounds_enabled,true); assert.equal(own.sound_volume,50);
+  assert.equal(await db.B.readPreferences(db.A.id),null);
+  const anonymous = await db.anonymous.request('/rest/v1/user_preferences');
+  assert.ok(!anonymous.ok || anonymous.body.length === 0,'Anonymous cannot enumerate preferences');
+  assert.deepEqual(await db.A.patchPreferences({theme:'purple'}),{theme:'purple',soundsEnabled:true,soundVolume:50});
+  const before = await db.A.readPreferences(db.A.id);
+  const forged = await db.B.rpc('save_my_preferences',{patch:{user_id:db.A.id,theme:'red'}});
+  assert.equal(forged.ok,false);
+  assert.deepEqual(await db.A.readPreferences(db.A.id),before);
+});
+test('database rejects invalid preferences and arbitrary JSON fields', async () => {
+  for (const patch of [{theme:'missing'},{soundVolume:-1},{soundVolume:101},{soundVolume:5.5},{soundsEnabled:'yes'},{theme:null},{password:'not-a-column'}]) {
+    assert.equal((await db.A.rpc('save_my_preferences',{patch})).ok,false);
+  }
+  assert.deepEqual(await db.A.patchPreferences({soundsEnabled:false,soundVolume:0}),{theme:'purple',soundsEnabled:false,soundVolume:0});
+});
+test('database reserves case-insensitive usernames atomically at signup', async () => {
+  const username = 'race_'+crypto.randomUUID().slice(0,8);
+  const results = await Promise.all([db.signup({username}),db.signup({username:username.toUpperCase()})]);
+  assert.equal(results.filter(result=>result.ok).length,1);
+  for (const invalid of ['ab','a'.repeat(25),'has space','áccent','<script>']) assert.equal((await db.signup({username:invalid})).ok,false);
+});
+test('database public lookup is exact and excludes preferences and email', async () => {
+  const lookup = await db.A.rpc('find_profile',{username:db.B.username});
+  assert.equal(lookup.ok,true); assert.equal(lookup.body.id,db.B.id);
+  assert.deepEqual(Object.keys(lookup.body).sort(),['avatar','avatarPath','displayName','id','username']);
+  assert.equal((await db.A.rpc('find_profile',{username:db.B.username.slice(0,3)})).body,null);
+  assert.equal((await db.anonymous.rpc('find_profile',{username:db.B.username})).ok,false);
+  const enumeration = await db.B.request('/rest/v1/profiles');
+  assert.equal(enumeration.ok,true); assert.equal(enumeration.body.length,1); assert.equal(enumeration.body[0].id,db.B.id);
+});
+test('database does not trust an authenticated claim for an unconfirmed account', async () => {
+  const pending = await db.user('pending',false);
+  assert.equal((await pending.rpc('save_my_preferences',{patch:{theme:'pink'}})).ok,false);
+  assert.equal((await pending.rpc('find_profile',{username:db.A.username})).ok,false);
+  assert.equal((await db.A.rpc('find_profile',{username:pending.username})).body,null);
+});
+test('database allows safe profile edits and denies direct writes or extra fields', async () => {
+  const renamed = await db.A.rpc('save_my_profile',{patch:{displayName:'Roger',avatar:'fox'}});
+  assert.equal(renamed.ok,true); assert.equal(renamed.body.displayName,'Roger'); assert.equal(renamed.body.avatar,'fox');
+  assert.equal((await db.A.rpc('save_my_profile',{patch:{displayName:'a'.repeat(31)}})).ok,false);
+  assert.equal((await db.A.rpc('save_my_profile',{patch:{id:db.B.id,displayName:'Forged'}})).ok,false);
+  assert.equal((await db.A.rpc('save_my_profile',{patch:{username:db.B.username}})).ok,false);
+  assert.equal((await db.A.request('/rest/v1/profiles?id=eq.'+db.A.id,{method:'PATCH',body:{display_name:'Direct write'}})).ok,false);
+});
+test('database limits exact username searches on the server', async () => {
+  const limited = await db.user('limited');
+  for (let i=0;i<30;i++) assert.equal((await limited.rpc('find_profile',{username:db.B.username})).ok,true);
+  const rejected = await limited.rpc('find_profile',{username:db.B.username});
+  assert.equal(rejected.ok,false); assert.equal(rejected.body.message,'RATE_LIMITED');
+});

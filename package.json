@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node --test --test-concurrency=1 tests/*.test.cjs"
+    "test": "node --test --test-concurrency=1 tests/*.test.cjs",
+    "test:accounts-backend": "node --test --test-concurrency=1 tests/backend/accounts.integration.cjs"
   },
   "devDependencies": {
     "peer": "1.0.2",

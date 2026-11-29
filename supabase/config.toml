@@ -1,0 +1,50 @@
+project_id = "campos-calls-tests"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 100
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 17
+
+[db.seed]
+enabled = false
+
+[studio]
+enabled = false
+
+[local_smtp]
+enabled = true
+port = 54324
+
+[storage]
+enabled = true
+file_size_limit = "256KiB"
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:8000/index.html"
+additional_redirect_urls = ["http://localhost:8000/index.html", "http://127.0.0.1:8000/index.html?account=recovery"]
+enable_signup = true
+enable_anonymous_sign_ins = false
+minimum_password_length = 8
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+double_confirm_changes = true
+max_frequency = "1s"
+
+[auth.rate_limit]
+sign_in_sign_ups = 1000
+
+[edge_runtime]
+enabled = false
+
+[analytics]
+enabled = false

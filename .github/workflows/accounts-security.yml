@@ -1,0 +1,38 @@
+name: Account security tests
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/campos-*']
+    paths: ['supabase/**', 'tests/backend/**', 'tests/helpers/backend.cjs', '.github/workflows/accounts-security.yml']
+permissions:
+  contents: read
+jobs:
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Start ephemeral local Supabase
+        env:
+          SUPABASE_TELEMETRY_DISABLED: 'true'
+        run: npx --yes supabase@3.4.0 start > "$RUNNER_TEMP/calls-stack.log"
+      - name: Keep local test credentials outside repository and logs
+        run: |
+          npx --yes supabase@3.4.0 status -o json > "$RUNNER_TEMP/calls-local-status.json"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const file = process.env.RUNNER_TEMP + '/calls-local-status.json';
+          const status = JSON.parse(fs.readFileSync(file,'utf8'));
+          for (const [key,value] of Object.entries(status)) if (/KEY|SECRET/.test(key) && typeof value === 'string') console.log('::add-mask::'+value);
+          fs.appendFileSync(process.env.GITHUB_ENV, 'CAMPOS_TEST_STATUS_FILE='+file+'\n');
+          NODE
+      - name: Real Auth/Postgres access tests
+        run: npm run test:accounts-backend
+      - name: Stop ephemeral services
+        if: always()
+        run: npx --yes supabase@3.4.0 stop --no-backup
