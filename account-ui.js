@@ -164,6 +164,9 @@
 
     panel.append(node('div', {class:'account-head'}, [title, closeButton]), status, note, themes, soundsSection, saveState, guest, profile);
     doc.body.append(panel);
+    const friendsContainer = node('section', {class:'account-section', id:'account-friends'});
+    profile.append(friendsContainer);
+    const friendsUI = root.CamposFriends?.mount({container:friendsContainer,account});
 
     let lastFocus = null, renderedUserId = null, chosenAvatar = 'gamepad';
 
@@ -176,6 +179,7 @@
       if (!panel.hidden) return;
       lastFocus = doc.activeElement;
       panel.hidden = false;
+      void friendsUI?.refresh();
       trigger.setAttribute('aria-expanded','true');
       const first = focusables()[0];
       first?.focus();
@@ -300,6 +304,7 @@
         doc.removeEventListener('keydown', onKeydown);
         unsubscribePreferences();
         unsubscribeAccount();
+        friendsUI?.destroy();
         panel.remove();
         trigger.remove();
       }
