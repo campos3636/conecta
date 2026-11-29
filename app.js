@@ -6,8 +6,23 @@ let screenStarting = false, screenAttempt = 0, placeholderTimer = null, cameraOn
 let audioContext;
 const audioNodes = new Map();
 const voiceMonitors = new Map();
-const browserId = localStorage.getItem('conecta-browser-id') || crypto.randomUUID();
-localStorage.setItem('conecta-browser-id', browserId);
+// Storage can be blocked by privacy settings or full. A guest must still join:
+// fall back to memory for this page instead of aborting the whole application.
+const safeStorage = (() => {
+  const memory = new Map();
+  let store = null;
+  try {
+    store = window.localStorage;
+    store.setItem('__campos_probe__','1'); store.removeItem('__campos_probe__');
+  } catch { store = null; }
+  return {
+    getItem(key) { try { return store ? store.getItem(key) : (memory.get(key) ?? null); } catch { return memory.get(key) ?? null; } },
+    setItem(key, value) { if (store) { try { store.setItem(key, value); return; } catch { /* fall back to memory and report that it was not persisted */ } } memory.set(key, String(value)); throw new Error('STORAGE_UNAVAILABLE'); },
+    removeItem(key) { try { if (store) store.removeItem(key); } catch {} memory.delete(key); }
+  };
+})();
+const browserId = safeStorage.getItem('conecta-browser-id') || crypto.randomUUID();
+try { safeStorage.setItem('conecta-browser-id', browserId); } catch {}
 const connections = new Map(), calls = new Map(), members = new Map();
 const memberIds = new Map();
 const mediaLinks = new Map();
@@ -25,7 +40,7 @@ const AVATARS = [
   {id:'ghost', icon:'👻', name:'Fantasma'}, {id:'panda', icon:'🐼', name:'Panda'}
 ];
 let selectedAvatar = 'gamepad';
-try { selectedAvatar = normalizeProfile({avatar:localStorage.getItem('campos-avatar')}).avatar; } catch {}
+try { selectedAvatar = normalizeProfile({avatar:safeStorage.getItem('campos-avatar')}).avatar; } catch {}
 
 function normalizeProfile(profile) {
   return {avatar:AVATARS.some(item => item.id === profile?.avatar) ? profile.avatar : 'gamepad', cameraOn:profile?.cameraOn === true, micOn:profile?.micOn !== false};
@@ -673,7 +688,7 @@ if (location.pathname.endsWith('/sala.html')) {
     button.setAttribute('aria-pressed', String(avatar.id === selectedAvatar));
     button.onclick = () => {
       selectedAvatar = avatar.id;
-      try { localStorage.setItem('campos-avatar', selectedAvatar); } catch {}
+      try { safeStorage.setItem('campos-avatar', selectedAvatar); } catch {}
       for (const other of avatarPicker.querySelectorAll('button')) other.setAttribute('aria-pressed', String(other === button));
     };
     avatarPicker.append(button);
@@ -703,4 +718,53 @@ else {
   $('welcome').querySelector('label[for="name"]').hidden = true; $('name').hidden = true;
   $('welcome').querySelector('.divider').hidden = true; $('welcome').querySelector('label[for="room"]').hidden = true; $('room').hidden = true; $('join').hidden = true;
   $('welcome').querySelector('.card > p').textContent = 'Crie sua sala e convide quem você quiser para jogar e conversar.';
+}
+
+// Accounts and preferences are additive: the media connection never waits for
+// them, and any account failure leaves a fully working guest call.
+const account = window.CamposAccount?.createService({config:window.CAMPOS_ACCOUNTS_CONFIG || {}});
+const preferences = window.CamposPreferences?.createStore({
+  storage:safeStorage,
+  writeRemote:(userId, patch) => account.savePreferences(patch,{expectedUserId:userId})
+});
+let preferenceOwner = 'guest';
+function syncAvatarPicker() {
+  for (const button of document.querySelectorAll('.avatar-choice')) {
+    const match = AVATARS.find(item => item.name === button.getAttribute('aria-label'));
+    button.setAttribute('aria-pressed', String(match?.id === selectedAvatar));
+  }
+}
+function applyAccountProfile(profile) {
+  if (!profile) return;
+  const name = $('name');
+  if (name && document.activeElement !== name) name.value = profile.displayName;
+  selectedAvatar = AVATARS.some(item => item.id === profile.avatar) ? profile.avatar : 'gamepad';
+  syncAvatarPicker();
+}
+function applyGuestAvatar() {
+  const stored = safeStorage.getItem('campos-avatar');
+  selectedAvatar = AVATARS.some(item => item.id === stored) ? stored : 'gamepad';
+  syncAvatarPicker();
+}
+if (preferences) {
+  preferences.subscribe(snapshot => window.CamposPreferences.applyTheme(snapshot.values.theme));
+  preferences.activateGuest();
+  if (account) {
+    account.subscribe(snapshot => {
+      const owner = snapshot.status === 'authenticated' && snapshot.userId ? snapshot.userId : 'guest';
+      if (owner === preferenceOwner) return;
+      preferenceOwner = owner;
+      if (owner === 'guest') { preferences.activateGuest(); applyGuestAvatar(); return; }
+      preferences.activateAccount(owner, snapshot.preferences);
+      applyAccountProfile(snapshot.profile);
+    });
+    account.start();
+    if (window.CamposAccountUI) {
+      window.CamposAccountUI.mount({
+        account, preferences,
+        beforeSignOut:async () => { if (peer) leave(); },
+        onPublicProfileChanged:applyAccountProfile
+      });
+    }
+  }
 }

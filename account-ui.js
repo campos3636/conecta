@@ -1,0 +1,273 @@
+(function(root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CamposAccountUI = api;
+})(typeof globalThis === 'object' ? globalThis : this, function(root) {
+  const AVATARS = [
+    {id:'gamepad', icon:'🎮', name:'Controle'}, {id:'headset', icon:'🎧', name:'Fone'},
+    {id:'fox', icon:'🦊', name:'Raposa'}, {id:'cat', icon:'🐱', name:'Gato'},
+    {id:'robot', icon:'🤖', name:'Robô'}, {id:'rocket', icon:'🚀', name:'Foguete'},
+    {id:'ghost', icon:'👻', name:'Fantasma'}, {id:'panda', icon:'🐼', name:'Panda'}
+  ];
+  const MESSAGES = {
+    INVALID_CREDENTIALS:'E-mail ou senha incorretos.',
+    CONFIRM_EMAIL:'Confirme seu e-mail antes de entrar.',
+    WEAK_PASSWORD:'Use uma senha com pelo menos 8 caracteres.',
+    USERNAME_TAKEN:'Esse @usuário já está em uso.',
+    RATE_LIMITED:'Muitas tentativas. Aguarde um pouco e tente novamente.',
+    INVALID_PROFILE:'Confira nome, @usuário e e-mail.',
+    INVALID_USERNAME:'Use de 3 a 24 letras minúsculas, números ou _ no @usuário.',
+    INVALID_PREFERENCES:'Essa combinação de preferências não é válida.',
+    AUTH_REQUIRED:'Sua sessão expirou. Entre novamente.',
+    ACCOUNT_CHANGED:'A conta mudou. Reabra o painel e tente de novo.',
+    REQUEST_FAILED:'Não foi possível concluir agora. Tente novamente.',
+    NOT_CONFIGURED:'As contas ainda não estão configuradas neste site.'
+  };
+
+  function node(tag, attributes = {}, children = []) {
+    const element = root.document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes)) {
+      if (name === 'text') element.textContent = value;
+      else if (name === 'class') element.className = value;
+      else if (name.startsWith('on')) element.addEventListener(name.slice(2), value);
+      else element.setAttribute(name, value);
+    }
+    for (const child of [].concat(children)) if (child) element.append(child);
+    return element;
+  }
+
+  function mount({account, preferences, beforeSignOut = async () => {}, onPublicProfileChanged = () => {}} = {}) {
+    const doc = root.document;
+    if (!doc || !account || !preferences) return {destroy(){}};
+    const header = doc.querySelector('header') || doc.body;
+    const trigger = node('button', {type:'button', id:'account-open', class:'account-trigger', 'aria-expanded':'false', 'aria-controls':'account-panel', text:'Entrar'});
+    header.append(trigger);
+
+    const panel = node('section', {id:'account-panel', class:'account-panel', role:'dialog', 'aria-modal':'true', 'aria-labelledby':'account-title', hidden:''});
+    const title = node('h2', {id:'account-title', text:'Sua conta'});
+    const closeButton = node('button', {type:'button', id:'account-close', class:'small', 'aria-label':'Fechar painel da conta', text:'Fechar'});
+    const status = node('p', {id:'account-status', class:'account-status', role:'status', text:'Convidado — preferências salvas neste dispositivo.'});
+    const note = node('p', {id:'account-note', class:'account-status', hidden:'', text:''});
+    const saveState = node('p', {id:'account-save-state', class:'account-save-state', role:'status', 'aria-live':'polite', text:''});
+
+    const themeGrid = node('div', {class:'theme-grid', role:'group', 'aria-label':'Cor do tema'});
+    const themeButtons = new Map();
+    for (const theme of root.CamposPreferences?.THEMES || []) {
+      const button = node('button', {type:'button', class:'theme-choice', 'data-theme-choice':theme.id, 'aria-pressed':'false', text:theme.label});
+      button.addEventListener('click', () => { preferences.set({theme:theme.id}); });
+      themeButtons.set(theme.id, button);
+      themeGrid.append(button);
+    }
+    const themes = node('section', {class:'account-section'}, [node('h3', {text:'Cor do tema'}), themeGrid]);
+
+    const sounds = node('input', {type:'checkbox', id:'sounds-enabled'});
+    const volume = node('input', {type:'range', id:'sound-volume', min:'0', max:'100', step:'1', 'aria-label':'Volume dos avisos'});
+    const volumeValue = node('span', {id:'sound-volume-value', class:'account-value', text:'50%'});
+    sounds.addEventListener('change', () => preferences.set({soundsEnabled:sounds.checked}));
+    volume.addEventListener('input', () => { volumeValue.textContent = volume.value + '%'; });
+    volume.addEventListener('change', () => preferences.set({soundVolume:Number(volume.value)}));
+    const soundsSection = node('section', {class:'account-section'}, [
+      node('h3', {text:'Sons de entrada e saída'}),
+      node('label', {class:'account-check'}, [sounds, node('span', {text:'Avisar quando alguém entrar ou sair'})]),
+      node('label', {for:'sound-volume', text:'Volume dos avisos'}),
+      node('div', {class:'account-volume'}, [volume, volumeValue])
+    ]);
+
+    function field(id, type, label, attributes = {}) {
+      const input = node('input', {id, type, ...attributes});
+      return {input, wrapper:node('label', {for:id}, [node('span', {text:label}), input])};
+    }
+    function form(id, fields, buttonText) {
+      const submit = node('button', {type:'submit', class:'primary', text:buttonText});
+      const element = node('form', {id, class:'account-form'}, [...fields.map(item => item.wrapper), submit]);
+      return {element, submit, fields};
+    }
+
+    const email = field('account-email', 'email', 'E-mail', {autocomplete:'email', required:''});
+    const password = field('account-password', 'password', 'Senha', {autocomplete:'current-password', required:''});
+    const signIn = form('account-signin', [email, password], 'Entrar');
+    const forgot = node('button', {type:'button', id:'account-forgot', class:'small', text:'Esqueci a senha'});
+    signIn.element.append(forgot);
+
+    const signupEmail = field('account-signup-email', 'email', 'E-mail', {autocomplete:'email', required:''});
+    const signupPassword = field('account-signup-password', 'password', 'Senha (mínimo 8)', {autocomplete:'new-password', required:''});
+    const signupUsername = field('account-signup-username', 'text', '@usuário', {autocomplete:'username', maxlength:'24', required:''});
+    const signupDisplay = field('account-signup-display', 'text', 'Nome exibido', {autocomplete:'name', maxlength:'30', required:''});
+    const signUp = form('account-signup', [signupEmail, signupPassword, signupUsername, signupDisplay], 'Criar conta');
+
+    const recoverEmail = field('account-recover-email', 'email', 'E-mail da conta', {autocomplete:'email', required:''});
+    const recover = form('account-recover', [recoverEmail], 'Enviar recuperação');
+    recover.element.hidden = true;
+
+    const newPassword = field('account-new-password', 'password', 'Nova senha', {autocomplete:'new-password', required:''});
+    const reset = form('account-reset', [newPassword], 'Salvar nova senha');
+    reset.element.hidden = true;
+
+    const guest = node('section', {id:'account-guest', class:'account-section'}, [
+      node('h3', {text:'Entrar ou criar conta'}),
+      signIn.element,
+      node('div', {class:'account-divider', text:'ou'}),
+      signUp.element,
+      recover.element
+    ]);
+
+    const profileDisplay = field('account-display', 'text', 'Nome exibido', {maxlength:'30', required:''});
+    const profileUsername = field('account-username', 'text', '@usuário', {maxlength:'24', required:''});
+    const avatarGrid = node('div', {class:'avatar-picker account-avatars', role:'group', 'aria-label':'Ícone do perfil'});
+    const avatarButtons = new Map();
+    for (const avatar of AVATARS) {
+      const button = node('button', {type:'button', class:'avatar-choice', 'data-avatar-choice':avatar.id, 'aria-label':avatar.name, title:avatar.name, 'aria-pressed':'false', text:avatar.icon});
+      button.addEventListener('click', () => selectAvatar(avatar.id));
+      avatarButtons.set(avatar.id, button);
+      avatarGrid.append(button);
+    }
+    const saveProfileButton = node('button', {type:'submit', class:'primary', text:'Salvar perfil'});
+    const profileForm = node('form', {id:'account-profile-form', class:'account-form'}, [profileDisplay.wrapper, profileUsername.wrapper, avatarGrid, saveProfileButton]);
+    const signOut = node('button', {type:'button', id:'account-signout', class:'danger', text:'Sair da conta'});
+    const passwordSection = node('section', {class:'account-section'}, [node('h3', {text:'Alterar senha'}), reset.element]);
+    const profile = node('section', {id:'account-profile', class:'account-section', hidden:''}, [node('h3', {text:'Perfil público'}), profileForm, passwordSection, signOut]);
+
+    panel.append(node('div', {class:'account-head'}, [title, closeButton]), status, note, themes, soundsSection, saveState, guest, profile);
+    doc.body.append(panel);
+
+    let lastFocus = null, renderedUserId = null, chosenAvatar = 'gamepad';
+
+    function selectAvatar(id) {
+      chosenAvatar = avatarButtons.has(id) ? id : 'gamepad';
+      for (const [avatarId, button] of avatarButtons) button.setAttribute('aria-pressed', String(avatarId === chosenAvatar));
+    }
+    function message(text) { note.textContent = text || ''; note.hidden = !text; }
+    function open() {
+      if (!panel.hidden) return;
+      lastFocus = doc.activeElement;
+      panel.hidden = false;
+      trigger.setAttribute('aria-expanded','true');
+      const first = focusables()[0];
+      first?.focus();
+    }
+    function close() {
+      if (panel.hidden) return;
+      panel.hidden = true;
+      trigger.setAttribute('aria-expanded','false');
+      (lastFocus?.isConnected ? lastFocus : trigger).focus();
+    }
+    function focusables() {
+      return [...panel.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')]
+        .filter(element => !element.disabled && !element.hidden && element.offsetParent !== null);
+    }
+    function onKeydown(event) {
+      if (panel.hidden) return;
+      if (event.key === 'Escape') { event.preventDefault(); close(); return; }
+      if (event.key !== 'Tab') return;
+      const items = focusables();
+      if (!items.length) return;
+      const first = items[0], last = items.at(-1);
+      if (event.shiftKey && doc.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && doc.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+    trigger.addEventListener('click', () => panel.hidden ? open() : close());
+    closeButton.addEventListener('click', close);
+    doc.addEventListener('keydown', onKeydown);
+
+    signIn.element.addEventListener('submit', async event => {
+      event.preventDefault(); message('');
+      signIn.submit.disabled = true;
+      try { await account.signIn({email:email.input.value,password:password.input.value}); password.input.value = ''; }
+      catch (error) { message(MESSAGES[error?.code] || MESSAGES.REQUEST_FAILED); }
+      finally { signIn.submit.disabled = false; }
+    });
+    signUp.element.addEventListener('submit', async event => {
+      event.preventDefault(); message('');
+      signUp.submit.disabled = true;
+      try {
+        const result = await account.signUp({email:signupEmail.input.value,password:signupPassword.input.value,username:signupUsername.input.value,displayName:signupDisplay.input.value});
+        if (result?.confirmationRequired) { message('Confira seu e-mail para confirmar a conta.'); signUp.element.reset(); }
+      } catch (error) { message(MESSAGES[error?.code] || MESSAGES.REQUEST_FAILED); }
+      finally { signUp.submit.disabled = false; }
+    });
+    forgot.addEventListener('click', () => {
+      signIn.element.hidden = true; signUp.element.hidden = true; recover.element.hidden = false;
+      recoverEmail.input.focus();
+    });
+    recover.element.addEventListener('submit', async event => {
+      event.preventDefault(); message('');
+      recover.submit.disabled = true;
+      try { await account.requestPasswordReset(recoverEmail.input.value); message('Se existir uma conta com esse e-mail, enviamos as instruções.'); }
+      catch (error) { message(MESSAGES[error?.code] || MESSAGES.REQUEST_FAILED); }
+      finally { recover.submit.disabled = false; }
+    });
+    reset.element.addEventListener('submit', async event => {
+      event.preventDefault(); message('');
+      reset.submit.disabled = true;
+      try { await account.finishPasswordReset(newPassword.input.value); newPassword.input.value = ''; message('Senha atualizada.'); }
+      catch (error) { message(MESSAGES[error?.code] || MESSAGES.REQUEST_FAILED); }
+      finally { reset.submit.disabled = false; }
+    });
+    profileForm.addEventListener('submit', async event => {
+      event.preventDefault(); message('');
+      saveProfileButton.disabled = true;
+      try {
+        const saved = await account.saveProfile({displayName:profileDisplay.input.value,username:profileUsername.input.value,avatar:chosenAvatar},{expectedUserId:account.getSnapshot().userId});
+        message('Perfil salvo.'); onPublicProfileChanged(saved);
+      } catch (error) { message(MESSAGES[error?.code] || MESSAGES.REQUEST_FAILED); }
+      finally { saveProfileButton.disabled = false; }
+    });
+    signOut.addEventListener('click', async () => {
+      message('');
+      try { await beforeSignOut(); await account.signOut(); }
+      catch (error) { message(MESSAGES[error?.code] || MESSAGES.REQUEST_FAILED); }
+    });
+
+    const unsubscribePreferences = preferences.subscribe(snapshot => {
+      for (const [id, button] of themeButtons) button.setAttribute('aria-pressed', String(id === snapshot.values.theme));
+      sounds.checked = snapshot.values.soundsEnabled;
+      volume.value = String(snapshot.values.soundVolume);
+      volumeValue.textContent = snapshot.values.soundVolume + '%';
+      saveState.textContent = snapshot.saveState === 'saving' ? 'Salvando…' : snapshot.saveState === 'saved' ? 'Salvo' : snapshot.saveState === 'error' ? 'Não foi possível salvar' : '';
+    });
+    let wasAuthenticated = false;
+    const unsubscribeAccount = account.subscribe(snapshot => {
+      const authenticated = snapshot.status === 'authenticated' && snapshot.userId;
+      guest.hidden = Boolean(authenticated);
+      profile.hidden = !authenticated;
+      reset.element.hidden = !authenticated;
+      if (!authenticated && wasAuthenticated) {
+        signIn.element.hidden = false; signUp.element.hidden = false; recover.element.hidden = true;
+        signIn.element.reset(); signUp.element.reset(); recover.element.reset(); message('');
+      }
+      wasAuthenticated = Boolean(authenticated);
+      if (!authenticated) {
+        status.textContent = snapshot.status === 'unconfigured' ? 'Contas ainda não configuradas neste site. Você continua como convidado.'
+          : snapshot.status === 'confirmation-required' ? 'Confirme seu e-mail para ativar a conta.'
+          : snapshot.status === 'reauth-required' ? 'Sessão expirada. Entre novamente para salvar no servidor.'
+          : snapshot.status === 'error' ? 'Contas indisponíveis agora. Você continua como convidado.'
+          : snapshot.status === 'loading' ? 'Verificando sua sessão…'
+          : 'Convidado — preferências salvas neste dispositivo.';
+        trigger.textContent = 'Entrar';
+        renderedUserId = null;
+        return;
+      }
+      status.textContent = 'Conta @' + snapshot.profile.username;
+      trigger.textContent = snapshot.profile.displayName || '@' + snapshot.profile.username;
+      if (renderedUserId !== snapshot.userId) {
+        renderedUserId = snapshot.userId;
+        profileDisplay.input.value = snapshot.profile.displayName;
+        profileUsername.input.value = snapshot.profile.username;
+        selectAvatar(snapshot.profile.avatar);
+      }
+      note.hidden = true;
+    });
+
+    return {
+      destroy() {
+        doc.removeEventListener('keydown', onKeydown);
+        unsubscribePreferences();
+        unsubscribeAccount();
+        panel.remove();
+        trigger.remove();
+      }
+    };
+  }
+
+  return {mount,AVATARS};
+});

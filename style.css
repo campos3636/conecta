@@ -55,3 +55,33 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 #screen-diagnostics p{margin:10px 0;overflow-wrap:anywhere}
 #screen-diagnostics button{padding:8px 12px;background:#293b31;color:#c6eed6;font-size:12px}
 #screen-diagnostics small{display:block;color:#97aea0;font-size:11px;margin-top:8px}
+
+/* Account drawer: layout only; colours come from the active theme variables. */
+header{gap:10px}
+.account-trigger{background:var(--theme-surface-2,#293b31);color:var(--theme-text,#eef3f0);border:1px solid var(--theme-border,#303934);border-radius:30px;padding:9px 13px;font-size:12px;font-weight:700;max-width:42vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account-panel{position:fixed;z-index:1200;top:0;right:0;width:min(100%,430px);height:100dvh;overflow-y:auto;overscroll-behavior:contain;background:var(--theme-surface,#1a1e1c);color:var(--theme-text,#eef3f0);border-left:1px solid var(--theme-border,#303934);padding:20px;box-shadow:-24px 0 70px #0008;display:flex;flex-direction:column;gap:16px}
+.account-panel[hidden]{display:none}
+.account-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.account-head h2{margin:0;font:800 20px Manrope,sans-serif}
+.account-panel h3{margin:0 0 8px;font:700 13px 'DM Sans',sans-serif;color:var(--theme-accent,#73d3a8);letter-spacing:.02em}
+.account-status,.account-save-state{margin:0;font-size:12px;color:var(--theme-muted,#a0aea6);line-height:1.5}
+.account-save-state{min-height:18px}
+.account-section{border-top:1px solid var(--theme-border,#303934);padding-top:14px;display:flex;flex-direction:column;gap:8px}
+.account-section[hidden],.account-form[hidden]{display:none}
+.theme-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.theme-choice{min-height:44px;padding:8px 4px;font-size:11px;border:1px solid var(--theme-border,#303934);background:var(--theme-field,#111513);color:var(--theme-text,#eef3f0)}
+.theme-choice[aria-pressed="true"]{border-color:var(--theme-accent,#73d3a8);box-shadow:inset 0 0 0 1px var(--theme-accent,#73d3a8);color:var(--theme-accent,#73d3a8)}
+.account-panel label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--theme-muted,#a0aea6)}
+.account-panel label.account-check{flex-direction:row;align-items:center;gap:8px;color:var(--theme-text,#eef3f0)}
+.account-panel input[type=checkbox]{width:auto;accent-color:var(--theme-accent,#73d3a8)}
+.account-panel input[type=range]{width:100%;padding:0;accent-color:var(--theme-accent,#73d3a8)}
+.account-panel input[type=email],.account-panel input[type=password],.account-panel input[type=text]{padding:11px;border-radius:9px}
+.account-volume{display:flex;align-items:center;gap:10px}
+.account-value{font-size:12px;color:var(--theme-text,#eef3f0);min-width:38px}
+.account-form{display:flex;flex-direction:column;gap:10px}
+.account-divider{text-align:center;font-size:11px;color:var(--theme-muted,#a0aea6)}
+.account-avatars{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;border:0;padding:0;margin:0}
+.account-avatars .avatar-choice{min-height:46px;font-size:20px}
+.account-panel .danger{background:#7a2f38;color:#fff}
+.account-panel .small{align-self:flex-start;width:auto;padding:8px 11px;font-size:12px}
+@media (max-width:520px){.account-panel{width:100%;border-left:0}.account-trigger{max-width:38vw}}

@@ -1,0 +1,98 @@
+/* Ten local themes. Colours are data only; the layout and the media pipeline stay untouched. */
+:root {
+  --theme-bg:#101412;
+  --theme-surface:#1a1e1c;
+  --theme-surface-2:#293b31;
+  --theme-field:#111513;
+  --theme-tile:#090c0a;
+  --theme-border:#303934;
+  --theme-text:#eef3f0;
+  --theme-muted:#a0aea6;
+  --theme-accent:#73d3a8;
+  --theme-strong:#388e69;
+  --theme-bubble:#29362f;
+  --theme-own:#205c43;
+}
+:root[data-theme="green"] {
+  --theme-bg:#101412; --theme-surface:#1a1e1c; --theme-surface-2:#293b31; --theme-field:#111513;
+  --theme-tile:#090c0a; --theme-border:#303934; --theme-text:#eef3f0; --theme-muted:#a0aea6;
+  --theme-accent:#73d3a8; --theme-strong:#388e69; --theme-bubble:#29362f; --theme-own:#205c43;
+}
+:root[data-theme="purple"] {
+  --theme-bg:#120f18; --theme-surface:#1d1a26; --theme-surface-2:#332c44; --theme-field:#141019;
+  --theme-tile:#0b0910; --theme-border:#3a3247; --theme-text:#f2eef8; --theme-muted:#b0a6bd;
+  --theme-accent:#b79cf0; --theme-strong:#6d4bb5; --theme-bubble:#2c2638; --theme-own:#4b2f7a;
+}
+:root[data-theme="blue"] {
+  --theme-bg:#0d1119; --theme-surface:#171d28; --theme-surface-2:#26344a; --theme-field:#0f141c;
+  --theme-tile:#080b11; --theme-border:#2c3749; --theme-text:#eaf1fb; --theme-muted:#9fadc2;
+  --theme-accent:#7fb3f5; --theme-strong:#2f6cb5; --theme-bubble:#232c3b; --theme-own:#244a78;
+}
+:root[data-theme="cyan"] {
+  --theme-bg:#081416; --theme-surface:#101f22; --theme-surface-2:#1d3a40; --theme-field:#0a1719;
+  --theme-tile:#050c0d; --theme-border:#244045; --theme-text:#e6f7f8; --theme-muted:#93b3b6;
+  --theme-accent:#6fdbe4; --theme-strong:#217d88; --theme-bubble:#1a3034; --theme-own:#1b5a63;
+}
+:root[data-theme="teal"] {
+  --theme-bg:#08140f; --theme-surface:#101f19; --theme-surface-2:#1d3b30; --theme-field:#0a1712;
+  --theme-tile:#050c09; --theme-border:#234238; --theme-text:#e6f6ef; --theme-muted:#94b3a7;
+  --theme-accent:#66d9b0; --theme-strong:#23775c; --theme-bubble:#1a322a; --theme-own:#1d5a45;
+}
+:root[data-theme="yellow"] {
+  --theme-bg:#16130a; --theme-surface:#211d12; --theme-surface-2:#3c3520; --theme-field:#19150b;
+  --theme-tile:#0d0b06; --theme-border:#463d26; --theme-text:#faf4e2; --theme-muted:#c0b48f;
+  --theme-accent:#e8c96a; --theme-strong:#8a6c1f; --theme-bubble:#33301c; --theme-own:#5e4c16;
+}
+:root[data-theme="orange"] {
+  --theme-bg:#170f0a; --theme-surface:#241a12; --theme-surface-2:#43301f; --theme-field:#1a110b;
+  --theme-tile:#0e0906; --theme-border:#4a3626; --theme-text:#fbf0e7; --theme-muted:#c4a98f;
+  --theme-accent:#f0a76a; --theme-strong:#a35f22; --theme-bubble:#38291c; --theme-own:#6d3f16;
+}
+:root[data-theme="red"] {
+  --theme-bg:#170b0d; --theme-surface:#241417; --theme-surface-2:#43262c; --theme-field:#1a0d0f;
+  --theme-tile:#0e0607; --theme-border:#4b2b30; --theme-text:#fbecee; --theme-muted:#c49ba2;
+  --theme-accent:#f08a96; --theme-strong:#a53a48; --theme-bubble:#382226; --theme-own:#6e2633;
+}
+:root[data-theme="pink"] {
+  --theme-bg:#170b12; --theme-surface:#241420; --theme-surface-2:#43263a; --theme-field:#1a0d15;
+  --theme-tile:#0e060b; --theme-border:#4b2b41; --theme-text:#fcecf5; --theme-muted:#c49bb6;
+  --theme-accent:#f08ac8; --theme-strong:#a53a7e; --theme-bubble:#38222f; --theme-own:#6e2655;
+}
+:root[data-theme="gray"] {
+  --theme-bg:#101213; --theme-surface:#1a1d1f; --theme-surface-2:#2b3134; --theme-field:#111415;
+  --theme-tile:#090a0b; --theme-border:#32373a; --theme-text:#eef1f2; --theme-muted:#a3acb0;
+  --theme-accent:#b9c4c9; --theme-strong:#5c686e; --theme-bubble:#262b2e; --theme-own:#3d474c;
+}
+
+:root { background: var(--theme-bg); }
+body { background-color: var(--theme-bg); background-image: none; color: var(--theme-text); }
+.brand { color: var(--theme-accent); }
+.brand span { color: var(--theme-text); }
+.eyebrow, .badge { color: var(--theme-accent); }
+.badge { background: var(--theme-surface-2); }
+.intro h1, .card h2, .meeting-head h2 { color: var(--theme-text); }
+.intro h1 em { color: var(--theme-accent); }
+.intro p, .card p, .room-info, .card .hint, .meeting-hint, .divider, footer { color: var(--theme-muted); }
+.card { background: var(--theme-surface); border-color: var(--theme-border); }
+footer { border-color: var(--theme-border); }
+input, select, textarea { background: var(--theme-field); border-color: var(--theme-border); color: var(--theme-text); }
+input:focus, select:focus, textarea:focus { border-color: var(--theme-accent); }
+input::placeholder, textarea::placeholder { color: var(--theme-muted); }
+.primary, .chat-form button, .chat-attach { background: var(--theme-strong); color: #fff; }
+.secondary, .small, .controls button, .chat-header button { background: var(--theme-surface-2); color: var(--theme-text); }
+.tile { background: var(--theme-tile); }
+.videos:has(.featured) .tile.featured { border-color: var(--theme-accent); }
+.tile.speaking { outline-color: var(--theme-accent); }
+#chat-panel { background: var(--theme-surface); border-color: var(--theme-border); }
+.chat-header { border-color: var(--theme-border); }
+.chat-header small, .chat-info { color: var(--theme-muted); }
+.chat-bubble { background: var(--theme-bubble); }
+.chat-bubble.own { background: var(--theme-own); }
+.chat-bubble strong { color: var(--theme-accent); }
+.chat-form { border-color: var(--theme-border); }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 3px;
+}
+.volume-control input, .audio-tile input { accent-color: var(--theme-accent); }
+.notice-action, #notice a { color: var(--theme-accent); }
