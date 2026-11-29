@@ -28,9 +28,9 @@ function fixture() {
       throw new Error('Unexpected RPC');
     }
   };
-  function create() {
+  function create(options={}) {
     assert.equal(typeof identity.create,'function','CamposCallIdentity.create must exist');
-    return identity.create({account,clock:()=>now,setInterval:(callback,delay)=>{const id=++sequence;timers.set(id,{callback,delay});return id;},clearInterval:id=>timers.delete(id)});
+    return identity.create({account,clock:()=>now,setInterval:(callback,delay)=>{const id=++sequence;timers.set(id,{callback,delay});return id;},clearInterval:id=>timers.delete(id),...options});
   }
   return {account,state,calls,timers,create,advance:async milliseconds=>{
     now+=milliseconds;
@@ -95,6 +95,33 @@ test('identity: late resolution after leaving is discarded and dispose clears ti
   await client.begin('peer-again');
   client.dispose();
   assert.equal(h.timers.size,0);
+});
+
+test('identity: expired registration recovers with a new reference and republishes it',async()=>{
+  const h=fixture(),updates=[],original=h.account.rpc;let registrations=0;
+  const replacement='bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  h.account.rpc=async(name,args,options)=>{
+    const result=await original(name,args,options);
+    if(name==='register_call_identity' && ++registrations>1){assert.equal(args.reference,null);result.reference=replacement;}
+    return result;
+  };
+  const client=h.create({onReference:(reference,peerId)=>updates.push({reference,peerId})});
+  await client.begin('peer');await h.advance(660000);
+  assert.deepEqual(updates,[{reference:replacement,peerId:'peer'}]);
+  client.dispose();
+});
+
+test('identity room: an old host data callback cannot admit a peer into a new participation',async t=>{
+  const page=await harness.client(t,'stalehost'+Date.now(),true);
+  await page.evaluate(()=>{
+    const callbacks={};
+    handleHostConnection({peer:'stale-unadmitted',on:(event,callback)=>{callbacks[event]=callback;},send:()=>{},close:()=>{}});
+    window.__staleHostData=callbacks.data;leave({reason:'cancelled'});
+  });
+  await page.locator('#join').click();await page.locator('#meeting').waitFor({state:'visible'});
+  await page.evaluate(()=>window.__staleHostData({type:'join',mediaProtocol:CamposMediaLink.protocol,browserId:'stale-browser',name:'Stale',profile:{}}));
+  assert.equal(await page.evaluate(()=>members.has('stale-unadmitted')),false);
+  assert.equal(await page.locator('#count').textContent(),'1 / 10');
 });
 
 test('identity room: forged account claims never display verified names or photos',async t=>{

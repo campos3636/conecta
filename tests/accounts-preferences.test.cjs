@@ -135,6 +135,14 @@ test('preferences: applyTheme only accepts known themes and marks the root', () 
   assert.equal(root.dataset.theme,'green');
 });
 
+test('preferences: changing a theme sends no unrelated sound values to the server',async()=>{
+  let received;
+  const store=storeFor({writeRemote:async(owner,patch)=>{received=patch;return {theme:patch.theme,soundsEnabled:false,soundVolume:10};}});
+  store.activateAccount('A',DEFAULT);await store.set({theme:'pink'});
+  assert.deepEqual(received,{theme:'pink'});
+  assert.deepEqual(store.getSnapshot().values,{theme:'pink',soundsEnabled:false,soundVolume:10});
+});
+
 test('account ui: ten themes change surfaces, stay local and fit a 390x844 screen', {timeout:90000}, async t => {
   const page = await client(t);
   await page.goto(harness.baseURL + '/sala.html?sala=teste');

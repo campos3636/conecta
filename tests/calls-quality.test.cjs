@@ -1,0 +1,23 @@
+const {test,before,after}=require('node:test');
+const assert=require('node:assert/strict');
+const {createCallHarness}=require('./helpers/calls.cjs');
+const harness=createCallHarness();before(()=>harness.start());after(()=>harness.stop());
+test('real call shows measured RTT, deduplicates membership cues and preserves media',async t=>{
+  const room='quality'+Date.now(),host=await harness.client(t,room,true,'Host'),guest=await harness.client(t,room,false,'Guest');
+  await harness.count(host,2);
+  await host.waitForFunction(()=>[...document.querySelectorAll('.connection-quality')].some(node=>/ms/.test(node.textContent)),null,{timeout:20000});
+  assert.match(await host.locator('#connection-summary').textContent(),/ms/);
+  await host.evaluate(()=>{window.__pcBefore=[...mediaLinks.values()][0].call.peerConnection;window.__callsBefore=window.__mediaCalls;window.__cueEvents=[];notificationPlayer.play=kind=>{window.__cueEvents.push(kind);return true;};});
+  const guestId=await guest.evaluate(()=>peer.id);
+  await host.evaluate(id=>{membershipNotifier.memberJoined(id);membershipNotifier.memberJoined(id);},guestId);
+  assert.deepEqual(await host.evaluate(()=>window.__cueEvents),[]);
+  assert.equal(await host.evaluate(()=>[...mediaLinks.values()][0].call.peerConnection===window.__pcBefore),true);
+  assert.equal(await host.evaluate(()=>window.__mediaCalls===window.__callsBefore),true);
+  await host.evaluate(id=>clearMediaLink(id,false),guestId);
+  assert.equal(await host.locator('.participant-tile .connection-quality').textContent(),'Desconectado');
+  assert.equal(await host.locator('.participant-tile .connection-quality').getAttribute('data-quality'),'disconnected');
+  await guest.locator('#leave').click();await harness.count(host,1);
+  assert.deepEqual(await host.evaluate(()=>window.__cueEvents),['leave']);
+  assert.match(await guest.locator('#membership-status').textContent(),/saiu/);
+  assert.equal(await guest.evaluate(()=>connectionMonitors.size),0);
+});

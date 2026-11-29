@@ -5,7 +5,7 @@
 })(typeof globalThis==='object'?globalThis:this,function(root) {
   const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const validPeer=value=>typeof value==='string' && value.length>0 && value.length<=200;
-  function create({account,clock=()=>Date.now(),setInterval:schedule=root.setInterval,clearInterval:cancel=root.clearInterval}={}) {
+  function create({account,clock=()=>Date.now(),setInterval:schedule=root.setInterval,clearInterval:cancel=root.clearInterval,onReference=()=>{}}={}) {
     let generation=0,disposed=false,peerId=null,reference=null,owner=null,timer=null,expires=0,refreshing=null;
     const clearTimer=()=>{if(timer!==null)cancel(timer);timer=null;};
     function sameOwner(id) {
@@ -16,6 +16,8 @@
       if(disposed || !validPeer(actualPeerId) || actualPeerId!==peerId || !sameOwner(owner)) return null;
       if(refreshing)return refreshing;
       const version=generation,id=owner;
+      const previousReference=reference;
+      if(reference && expires<=clock())reference=null;
       const pending=(async()=>{
         try {
           const result=await account.rpc('register_call_identity',{peer_id:actualPeerId,reference},{expectedUserId:id});
@@ -23,6 +25,7 @@
           const until=Date.parse(result?.expires_at);
           if(!UUID.test(result?.reference) || !Number.isFinite(until) || until<=clock() || (reference && result.reference!==reference))return null;
           reference=result.reference;expires=until;
+          if(previousReference && previousReference!==reference)onReference(reference,actualPeerId);
           return reference;
         } catch { return null; }
       })();

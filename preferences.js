@@ -60,6 +60,7 @@
     function set(patch) {
       const owner = snapshot.owner, gen = generation;
       const values = normalizePreferences({...snapshot.values,...(patch && typeof patch === 'object' ? patch : {})});
+      const changed = Object.fromEntries(Object.keys(DEFAULT).filter(key => Object.prototype.hasOwnProperty.call(patch || {},key)).map(key => [key,values[key]]));
       const seq = ++intent;
       publish({owner,values,saveState:'saving'});
       if (owner === 'guest') {
@@ -70,7 +71,7 @@
       const run = queue.then(async () => {
         if (gen !== generation) return {saved:false};
         try {
-          const confirmed = normalizePreferences(await remote(owner,{...values}));
+          const confirmed = normalizePreferences({...values,...await remote(owner,changed)});
           if (gen !== generation) return {saved:false};
           if (seq === intent) publish({owner,values:confirmed,saveState:'saved'});
           return {saved:true};

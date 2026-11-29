@@ -12,6 +12,9 @@ O chat da chamada permite texto e imagens JPEG, PNG, WebP ou GIF de até 512 KB,
 
 ## Compartilhamento de tela
 
+- Avisos locais de entrada/saída têm ativação e volume próprios no painel da conta, inclusive como convidado. Se o navegador bloquear reprodução, use **Ativar sons de aviso**; eventos antigos não são reproduzidos em lote. Fechar a aba abruptamente não garante som próprio de saída.
+- O ping junto aos participantes mede ida e volta (RTT) no transporte WebRTC existente. O resumo indica medição parcial quando falta algum vínculo. Perda de pacotes e jitter também afetam o estado; números locais não identificam automaticamente qual pessoa ou provedor causou um problema. Não são abertas novas chamadas de mídia para medir a conexão.
+
 - Microfone, câmera, tela e áudio da tela usam **uma única conexão de mídia por dupla de participantes**, com quatro faixas RTP reservadas e BUNDLE. Iniciar, parar, recuperar ou trocar a câmera usa `replaceTrack`, sem abrir outra chamada de mídia ou negociar outro caminho ICE para a live. O chat/controle da sala continua usando as conexões de dados existentes.
 - Os canais de microfone e áudio da tela e as duas faixas de vídeo continuam separados na interface. As faixas são identificadas pelos MIDs negociados, não pela ordem de chegada ou por IDs de track que o navegador pode reescrever.
 - **Todos devem atualizar a página e entrar em uma sala nova.** A versão anterior, com chamadas de tela separadas, não é compatível com este protocolo de mídia.
@@ -28,6 +31,8 @@ O chat da chamada permite texto e imagens JPEG, PNG, WebP ou GIF de até 512 KB,
 
 ## Testes de desenvolvimento
 
+Contas, dez temas, fotos opcionais e solicitações de amizade estão preparados na branch de desenvolvimento. A ativação online depende de um projeto Supabase exclusivo e do gate manual em [docs/accounts-setup.md](docs/accounts-setup.md). Com configuração vazia, o modo convidado continua funcionando; não há conta online simulada. A seleção de tema de convidado é local e separada das preferências da conta.
+
 A base de contas está sendo desenvolvida em branch separada. `supabase/migrations` é destinado a um projeto **novo e exclusivo do Campos Calls**, antes de qualquer cadastro; a primeira migração recusa uma base com usuários existentes. Não execute esses arquivos no projeto de outro app e não reutilize suas credenciais.
 
 Os testes reais de permissões usam uma pilha Supabase/Docker descartável: `npx --yes supabase@3.4.0 start`, salvar `supabase status -o json` em arquivo fora do repositório, definir `CAMPOS_TEST_STATUS_FILE` para esse arquivo e executar `npm run test:accounts-backend`. O guard de testes recusa URLs que não sejam locais. O workflow **Account security tests** executa essa verificação em uma branch de trabalho, sem chaves de produção. Não publique o arquivo de status, pois contém credenciais exclusivamente da pilha local de testes.
@@ -40,7 +45,7 @@ Os testes de áudio também simulam imagem sem faixa de som, troca manual para u
 
 ## Limitações
 
-- É um protótipo sem autenticação, senha de sala, gravação ou recuperação geral da chamada após perda de conexão. Não use para reuniões confidenciais.
+- É um protótipo sem senha de sala, gravação ou recuperação geral da chamada após perda de conexão. Contas opcionais só são ativadas com o backend exclusivo configurado e não tornam a sala privada. Não use para reuniões confidenciais.
 - Um ID local e um bloqueio entre abas limitam o navegador a uma sessão por vez. Não é uma identificação de pessoa: perfis diferentes, navegação anônima, outros dispositivos ou a limpeza dos dados podem gerar outro ID. Um limite real por pessoa exige contas e autenticação no servidor.
 - Usa PeerJS e seu servidor público de sinalização, carregados pela internet. O anfitrião deve permanecer na sala. A disponibilidade do serviço externo não é garantida.
 - As conexões de mídia são diretas entre participantes (malha WebRTC), com STUN do Google configurado explicitamente. Não foi adicionado Metered nem outro serviço de relay. Não há TURN dedicado validado; os endpoints TURN padrão da biblioteca anterior não retornaram endereços nos testes de DNS. Algumas redes ainda podem impedir a chamada inteira. Até 10 pessoas são permitidas, mas qualidade e estabilidade com muitos usuários dependem muito de rede e hardware.

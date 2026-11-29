@@ -31,3 +31,25 @@ O SDK usa PKCE e sessão com namespace `campos-calls-auth-v1`. Abra o retorno no
 5. Testar cadastro, confirmação, login e recuperação com dois usuários reais autorizados, depois fotos e solicitações de amizade.
 
 O frontend, o schema e os testes são entregas distintas. Testes com servidor temporário ou endpoints simulados não provam que o projeto de produção está configurado, que há cota ou que os e-mails serão entregues.
+
+## Migrações e Storage
+
+Aplicar em ordem, somente no projeto exclusivo vazio na primeira instalação:
+
+1. `202611280001_accounts.sql`: perfis, preferências privadas e confirmação obrigatória.
+2. `202611280002_avatars.sql`: bucket público `calls-avatars`, limite de 256 KiB, MIME JPEG/PNG/WebP e escrita/exclusão na própria pasta. A listagem não é pública; a visibilidade SQL necessária à exclusão é restrita à operação de excluir.
+3. `202611280003_call_identity.sql`: referências de apresentação ligadas ao peer, renovação a cada cinco minutos e validade de dez minutos.
+4. `202611280004_friends.sql`: solicitações explícitas, acesso somente aos envolvidos e intervalo de 24 horas após recusa/cancelamento.
+
+Fotos são públicas por URL conhecida. O cliente rejeita animações, limita a entrada a 5 MiB e recodifica para até 256×256/256 KiB. Isso não transforma o bucket em armazenamento privado.
+
+## Gate manual de produção — ainda pendente
+
+- [ ] Projeto exclusivo criado e cotas revisadas, sem contratação automática.
+- [ ] Quatro migrações aplicadas e URLs HTTPS de retorno configuradas.
+- [ ] Duas contas reais autorizadas: cadastro, entrega/abertura de confirmação, login e recuperação de senha.
+- [ ] Foto: envio, troca, remoção e apresentação pública para um convidado.
+- [ ] Amigos: busca exata, pedido, aceite, recusa/cancelamento e exclusão, com bloqueio de terceiro.
+- [ ] Dois contextos com temas diferentes; chamada e compartilhamento sem conexão de mídia adicional.
+
+Não marcar esses itens com base nos testes automatizados. Enquanto pendentes, `account-config.js` fica vazio e contas/fotos/amigos online são explicitamente indisponíveis.

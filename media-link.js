@@ -191,6 +191,14 @@
       if (this.closed || typeof raw !== 'string' || raw.length > 8000) return;
       let packet; try { packet = JSON.parse(raw); } catch { return; }
       if (!packet || typeof packet !== 'object' || Array.isArray(packet) || packet.protocol !== PROTOCOL) return;
+      if (packet.type === 'quality-echo') {
+        if (this.qualityProbe?.nonce === packet.nonce) this.qualityProbe.finish(performance.now()-this.qualityProbe.started);
+        return;
+      }
+      if (packet.type === 'quality-probe') {
+        if (typeof packet.nonce !== 'string' || !/^[0-9a-f-]{36}$/i.test(packet.nonce) || (this.lastQualityEcho && performance.now()-this.lastQualityEcho<1000)) return;
+        this.lastQualityEcho=performance.now();this.send({type:'quality-echo',nonce:packet.nonce});return;
+      }
       if (packet.type === 'state') {
         if (!Number.isSafeInteger(packet.revision) || packet.revision <= this.remoteRevision || !validLayout(packet.layout)) return;
         const state = packet.screen;
@@ -225,6 +233,30 @@
       return state?.phase !== 'off' && this.send({type:'retry',session:state?.session,transfer:state?.transfer});
     }
     confirmScreen(session, transfer) { return this.send({type:'seen',session,transfer}); }
+    probeRTT(timeoutMs=6000) {
+      if(this.closed || this.control?.readyState!=='open')return Promise.resolve(null);
+      if(this.qualityProbe)return this.qualityProbe.promise;
+      if(this.lastQualityProbe && performance.now()-this.lastQualityProbe<2000)return Promise.resolve(null);
+      this.lastQualityProbe=performance.now();
+      let resolve;const promise=new Promise(done=>{resolve=done;});
+      const probe={nonce:crypto.randomUUID(),started:performance.now(),promise,finish:value=>{if(this.qualityProbe!==probe)return;clearTimeout(probe.timer);this.qualityProbe=null;resolve(value);}};
+      this.qualityProbe=probe;probe.timer=setTimeout(()=>probe.finish(null),Math.min(6000,Math.max(1,timeoutMs)));
+      if(!this.send({type:'quality-probe',nonce:probe.nonce}))probe.finish(null);
+      return promise;
+    }
+    async connectionStats() {
+      const pc=this.call.peerConnection;
+      const raw={connection:pc?.connectionState||'closed',rttMs:null,rttSource:null,rttRevision:null,packetsReceived:null,packetsLost:null,jitterMs:null,rtpCounterKey:null,timestamp:Date.now()};
+      if(this.closed || !pc || ['closed','failed'].includes(raw.connection))return raw;
+      const reports=await pc.getStats(),values=Array.from(reports.values());
+      const transport=values.find(value=>value.type==='transport' && value.selectedCandidatePairId);
+      const pair=reports.get(transport?.selectedCandidatePairId);
+      if(Number.isFinite(pair?.currentRoundTripTime) && pair.currentRoundTripTime>=0){raw.rttMs=pair.currentRoundTripTime*1000;raw.rttSource='ice';raw.rttRevision=pair.id+':'+(pair.responsesReceived??'')+':'+pair.currentRoundTripTime;}
+      const mid=this.remoteLayout?.microphone;
+      const inbound=mid==null?[]:values.filter(value=>value.type==='inbound-rtp' && (value.kind||value.mediaType)==='audio' && value.mid===mid);
+      if(inbound.length===1){const report=inbound[0];raw.packetsReceived=report.packetsReceived??null;raw.packetsLost=report.packetsLost??null;raw.jitterMs=Number.isFinite(report.jitter)?report.jitter*1000:null;raw.rtpCounterKey=report.id+':'+report.ssrc;}
+      return raw;
+    }
     async stats(slot, direction) {
       const pc = this.call.peerConnection;
       if (!pc || this.closed || pc.connectionState === 'closed') return {connection:'closed',frames:0,bytes:0};
@@ -240,6 +272,7 @@
     dispose() {
       if (this.closed) return;
       this.closed = true; this.cancelPending(); this.screenEpoch++;
+      this.qualityProbe?.finish(null);
       this.control?.removeEventListener('message', this.onMessage);
       this.remoteStream?.removeEventListener('addtrack', this.onRemoteTrack);
       this.remoteStream?.removeEventListener('removetrack', this.onRemoteTrack);
