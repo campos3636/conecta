@@ -40,6 +40,8 @@ function createCallHarness() {
     const context = await browser.newContext({viewport:options.viewport || {width:1366,height:900}});
     t.after(() => context.close());
     const errors = [];
+    // Never load production account configuration in isolated media/UI tests.
+    await context.route('**/account-config.js*', route => route.fulfill({contentType:'text/javascript',body:"window.CAMPOS_ACCOUNTS_CONFIG = Object.freeze({url:'',publishableKey:''});"}));
     const peerSource = fs.readFileSync(path.join(__dirname, '../../node_modules/peerjs/dist/peerjs.min.js'), 'utf8');
     await context.route('https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js', route => route.fulfill({contentType:'text/javascript', body:peerSource + `\n{const OriginalPeer=window.Peer;window.__mediaCalls=0;window.Peer=class extends OriginalPeer{constructor(id,options={}){super(id,{...options,host:'127.0.0.1',port:${signalPort},secure:false,path:'/',config:{...options.config,iceServers:[]}})}call(...args){window.__mediaCalls++;return super.call(...args)}};}`}));
     if (options.initScript) await context.addInitScript(options.initScript);

@@ -19,11 +19,13 @@ test('accounts release: complete static assets share the final combined version'
     }
   }
 });
-test('accounts release: public configuration stays empty and guest calls work without an SDK',async t=>{
+test('accounts release: configuration contains only public keys and isolated guests work without an SDK',async t=>{
   const source=fs.readFileSync(path.join(root,'account-config.js'),'utf8');
   const context={window:{}};vm.runInNewContext(source,context);
-  assert.equal(context.window.CAMPOS_ACCOUNTS_CONFIG.url,'');
-  assert.equal(context.window.CAMPOS_ACCOUNTS_CONFIG.publishableKey,'');
+  const config=context.window.CAMPOS_ACCOUNTS_CONFIG;
+  assert.deepEqual(Object.keys(config).sort(),['publishableKey','url']);
+  assert.ok(config.url==='' || /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(config.url));
+  assert.ok(config.publishableKey==='' || /^sb_publishable_[a-zA-Z0-9_-]+$/.test(config.publishableKey));
   const page=await harness.client(t,'release'+Date.now(),true);
   assert.equal(await page.evaluate(()=>Boolean(window.supabase)),false);
   assert.equal(await page.locator('#meeting').isVisible(),true);

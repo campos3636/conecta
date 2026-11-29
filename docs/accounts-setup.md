@@ -43,13 +43,17 @@ Aplicar em ordem, somente no projeto exclusivo vazio na primeira instalação:
 
 Fotos são públicas por URL conhecida. O cliente rejeita animações, limita a entrada a 5 MiB e recodifica para até 256×256/256 KiB. Isso não transforma o bucket em armazenamento privado.
 
-## Gate manual de produção — ainda pendente
+## Gate manual de produção
 
-- [ ] Projeto exclusivo criado e cotas revisadas, sem contratação automática.
-- [ ] Quatro migrações aplicadas e URLs HTTPS de retorno configuradas.
+- [x] Projeto exclusivo `campos-calls` criado no plano Free, sem contratação automática.
+- [x] Quatro migrações aplicadas e URLs HTTPS de retorno configuradas.
 - [ ] Duas contas reais autorizadas: cadastro, entrega/abertura de confirmação, login e recuperação de senha.
 - [ ] Foto: envio, troca, remoção e apresentação pública para um convidado.
 - [ ] Amigos: busca exata, pedido, aceite, recusa/cancelamento e exclusão, com bloqueio de terceiro.
 - [ ] Dois contextos com temas diferentes; chamada e compartilhamento sem conexão de mídia adicional.
 
-Não marcar esses itens com base nos testes automatizados. Enquanto pendentes, `account-config.js` fica vazio e contas/fotos/amigos online são explicitamente indisponíveis.
+Não marcar os testes manuais com base em testes automatizados. O projeto `xhdgalyuibrfjlzodtnx` foi provisionado em 2026-11-29; o arquivo público contém apenas URL e chave publicável. Verificação de leitura: e-mail habilitado, confirmação obrigatória, nenhum dado acessível anonimamente em perfis/preferências/amizades. A validação real de cadastro/recuperação e dois usuários continua pendente.
+
+O serviço de e-mail padrão do Supabase é limitado e pode restringir destinatários aos e-mails autorizados da organização. Para cadastros públicos gerais, configurar SMTP próprio e testar a entrega; isso não foi contratado nem configurado automaticamente. Não desativar confirmação de e-mail para contornar essa limitação.
+
+As quatro migrações foram executadas pelo SQL Editor do projeto novo. Não reaplicá-las: alterações futuras precisam de novas migrações aditivas.

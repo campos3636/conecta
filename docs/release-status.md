@@ -6,9 +6,11 @@
 - Sons sintetizados de entrada/saída com volume independente, sem replay após desbloqueio.
 - RTT por participante, resumo parcial e alertas de perda/jitter no transporte de mídia existente.
 
-## Implementado, mas desativado online
+## Backend de contas provisionado — validação de e-mail pendente
 
-Contas exclusivas, preferências por conta, fotos e amizades exigem um projeto Supabase exclusivo. `account-config.js` permanece vazio. O teste manual com duas contas reais e entrega de e-mails está pendente; siga [accounts-setup.md](accounts-setup.md). Nenhuma conta ou configuração de outro aplicativo foi reutilizada.
+O projeto exclusivo `campos-calls` foi criado em 2026-11-29. As quatro migrações foram aplicadas, a confirmação de e-mail está obrigatória e os retornos HTTPS foram configurados. `account-config.js` contém somente a URL e a chave publicável autorizadas. Nenhuma conta ou configuração de outro aplicativo foi reutilizada.
+
+O teste manual com duas contas reais e entrega de e-mails ainda está pendente; siga [accounts-setup.md](accounts-setup.md). O remetente padrão do Supabase tem limitações; cadastro público amplo poderá exigir SMTP próprio. Não foi contratada infraestrutura de e-mail.
 
 ## Verificação e revisão
 
@@ -26,6 +28,6 @@ Timbres audíveis, captura física Chrome/Windows e qualidade da internet em dis
 - Preferências são ativadas somente quando muda o dono; testes de corrida esperam o pedido de A chegar ao transporte antes de trocar para B.
 - Fotos em sala só são apresentadas após resolver a identidade pública associada ao peer; o editor informa que a foto é pública.
 - A pedido do usuário, a etapa final foi consolidada em um lote, uma suíte completa e uma revisão independente, com regressões focadas nas correções.
-- Publicação estática permite convidados/sons/indicadores; não representa ativação das contas online nem conclusão do smoke de produção.
+- A conexão ao backend exclusivo foi autorizada posteriormente pelo usuário. Isso não representa conclusão do smoke de produção nem garantia de envio público de e-mails.
 
 Se essas decisões exigirem revisão, os respectivos limites permanecem: configurar serviços exige o gate manual, mudanças de API exigem atualizar contratos/testes e chamadas em redes restritivas podem precisar de infraestrutura não contratada por esta entrega.
