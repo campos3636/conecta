@@ -36,15 +36,19 @@
     return element;
   }
 
-  function mount({account, preferences, beforeSignOut = async () => {}, onPublicProfileChanged = () => {}} = {}) {
+  function mount({account, preferences, loginPage = false, beforeSignOut = async () => {}, onPublicProfileChanged = () => {}} = {}) {
     const doc = root.document;
     if (!doc || !account || !preferences) return {destroy(){}};
     const header = doc.querySelector('header') || doc.body;
-    const trigger = node('button', {type:'button', id:'account-open', class:'account-trigger', 'aria-expanded':'false', 'aria-controls':'account-panel', text:'Entrar'});
-    header.append(trigger);
+    const trigger = node('button', {type:'button', id:'account-open', class:'account-trigger', 'aria-expanded':'false', 'aria-controls':'account-panel', text:'⚙ Configurações'});
+    const loginLink = node('a', {id:'login-link',class:'header-login',href:'login.html',text:'Entrar / Criar conta'});
+    const friendsTrigger = node('button', {type:'button',id:'friends-open',class:'account-trigger','aria-expanded':'false','aria-controls':'friends-panel',text:'♧ Amigos'});
+    const navigation=node('nav',{class:'header-actions','aria-label':'Sua conta'},[friendsTrigger,trigger,loginLink]);
+    if(!loginPage)header.append(navigation);
+    loginLink.addEventListener('click',()=>{if(doc.getElementById('meeting')?.hidden===false){loginLink.target='_blank';loginLink.rel='noopener';}});
 
     const panel = node('section', {id:'account-panel', class:'account-panel', role:'dialog', 'aria-modal':'true', 'aria-labelledby':'account-title', hidden:''});
-    const title = node('h2', {id:'account-title', text:'Sua conta'});
+    const title = node('h2', {id:'account-title', text:'Seu espaço, do seu jeito'});
     const closeButton = node('button', {type:'button', id:'account-close', class:'small', 'aria-label':'Fechar painel da conta', text:'Fechar'});
     const status = node('p', {id:'account-status', class:'account-status', role:'status', text:'Convidado — preferências salvas neste dispositivo.'});
     const note = node('p', {id:'account-note', class:'account-status', hidden:'', text:''});
@@ -59,6 +63,17 @@
       themeGrid.append(button);
     }
     const themes = node('section', {class:'account-section'}, [node('h3', {text:'Cor do tema'}), themeGrid]);
+    const backgroundGrid=node('div',{class:'background-grid','aria-label':'Escolha o fundo'});
+    const backgrounds=node('section',{class:'account-section'},[node('h3',{text:'Um fundo para cada momento'}),node('p',{class:'account-status',text:'Escolha um cenário. A cor do tema continua independente.'}),backgroundGrid]);
+    let backgroundStorage;try{backgroundStorage=root.localStorage;}catch{}
+    const backgroundStore=root.CamposBackgrounds?.create({account,storage:backgroundStorage});
+    const backgroundButtons=new Map();
+    for(const background of root.CamposBackgrounds?.OPTIONS||[]){
+      const button=node('button',{type:'button',class:'background-choice','data-background-choice':background.id,'aria-pressed':'false'},[node('span',{class:'background-preview','data-background':background.id}),node('span',{text:background.label})]);
+      button.addEventListener('click',async()=>{const saved=await backgroundStore.set(background.id);message(saved?'Fundo salvo.':'Fundo aplicado, mas não foi possível salvar.');});
+      backgroundButtons.set(background.id,button);backgroundGrid.append(button);
+    }
+    const unsubscribeBackground=backgroundStore?.subscribe(value=>{for(const [id,button] of backgroundButtons)button.setAttribute('aria-pressed',String(id===value));});
 
     const sounds = node('input', {type:'checkbox', id:'sounds-enabled'});
     const volume = node('input', {type:'range', id:'sound-volume', min:'0', max:'100', step:'1', 'aria-label':'Volume dos avisos'});
@@ -110,6 +125,13 @@
       signUp.element,
       recover.element
     ]);
+    const loginTabs=node('div',{class:'login-tabs'},[]);
+    const loginTab=node('button',{type:'button',text:'Entrar','aria-pressed':'true'});
+    const signupTab=node('button',{type:'button',text:'Criar conta','aria-pressed':'false'});
+    function loginMode(signup){signIn.element.hidden=signup;signUp.element.hidden=!signup;recover.element.hidden=true;loginTab.setAttribute('aria-pressed',String(!signup));signupTab.setAttribute('aria-pressed',String(signup));}
+    loginTab.onclick=()=>loginMode(false);signupTab.onclick=()=>loginMode(true);loginTabs.append(loginTab,signupTab);
+    guest.prepend(loginTabs);guest.querySelector('h3').hidden=true;guest.querySelector('.account-divider').hidden=true;
+    loginMode(false);
 
     const profileDisplay = field('account-display', 'text', 'Nome exibido', {maxlength:'30', required:''});
     const profileUsername = field('account-username', 'text', '@usuário', {maxlength:'24', required:''});
@@ -162,11 +184,29 @@
     const passwordSection = node('section', {class:'account-section'}, [node('h3', {text:'Alterar senha'}), reset.element]);
     const profile = node('section', {id:'account-profile', class:'account-section', hidden:''}, [node('h3', {text:'Perfil público'}), photoSection, profileForm, passwordSection, signOut]);
 
-    panel.append(node('div', {class:'account-head'}, [title, closeButton]), status, note, themes, soundsSection, saveState, guest, profile);
+    const guestLogin=node('p',{class:'account-status'},[node('span',{text:'Entre para editar seu perfil e salvar em outros dispositivos. '}),node('a',{href:'login.html',text:'Entrar na conta'})]);
+    panel.append(node('div', {class:'account-head'}, [title, closeButton]), status, note, themes, backgrounds, soundsSection, saveState, guestLogin, profile);
     doc.body.append(panel);
+    if(loginPage){
+      const rootElement=doc.getElementById('login-root');
+      const success=node('div',{id:'login-success',hidden:''},[node('h3',{text:'Você está conectado!'}),node('p',{text:'Seu perfil está pronto. Volte para encontrar seus amigos e entrar numa chamada.'}),node('a',{class:'header-login',href:'index.html',text:'Ir para as chamadas'})]);
+      rootElement.append(status,note,guest,success);
+      const recovery=node('section',{id:'login-recovery',hidden:''},[node('h3',{text:'Defina sua nova senha'}),reset.element]);rootElement.append(recovery);
+    }
     const friendsContainer = node('section', {class:'account-section', id:'account-friends'});
-    profile.append(friendsContainer);
+    const friendsPanel=node('section',{id:'friends-panel',class:'account-panel friends-dialog',role:'dialog','aria-modal':'true','aria-labelledby':'friends-title',hidden:''});
+    const friendsClose=node('button',{type:'button',class:'small','aria-label':'Fechar amigos',text:'Fechar'});
+    const friendsNotice=node('p',{class:'account-status',text:'Sua galera, em um só lugar. Convites aparecem aqui enquanto o site estiver aberto.'});
+    const socialContainer=node('section',{id:'social-calls',class:'social-calls'});
+    friendsPanel.append(node('div',{class:'account-head'},[node('h2',{id:'friends-title',text:'Vamos conversar?'}),friendsClose]),friendsNotice,socialContainer,friendsContainer);doc.body.append(friendsPanel);
     const friendsUI = root.CamposFriends?.mount({container:friendsContainer,account});
+    const socialUI = root.CamposSocialCalls?.mount({container:socialContainer,account});
+    const onInbox=event=>{const count=event.detail?.count||0;friendsTrigger.textContent=count?'♧ Amigos · '+count:'♧ Amigos';friendsTrigger.setAttribute('aria-label',count?'Amigos, '+count+' convites ou pedidos':'Amigos');};
+    root.addEventListener?.('campos-social-inbox',onInbox);
+    let friendsLastFocus=null;
+    function closeFriends(){if(friendsPanel.hidden)return;friendsPanel.hidden=true;friendsTrigger.setAttribute('aria-expanded','false');(friendsLastFocus?.isConnected?friendsLastFocus:friendsTrigger).focus();}
+    friendsTrigger.onclick=()=>{if(!panel.hidden)close();friendsLastFocus=doc.activeElement;friendsPanel.hidden=false;friendsTrigger.setAttribute('aria-expanded','true');void friendsUI?.refresh();void socialUI?.refresh();friendsClose.focus();};
+    friendsClose.onclick=closeFriends;
 
     let lastFocus = null, renderedUserId = null, chosenAvatar = 'gamepad';
 
@@ -177,6 +217,7 @@
     function message(text) { note.textContent = text || ''; note.hidden = !text; }
     function open() {
       if (!panel.hidden) return;
+      closeFriends();
       lastFocus = doc.activeElement;
       panel.hidden = false;
       void friendsUI?.refresh();
@@ -191,12 +232,13 @@
       (lastFocus?.isConnected ? lastFocus : trigger).focus();
     }
     function focusables() {
-      return [...panel.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')]
+      const activePanel=friendsPanel.hidden?panel:friendsPanel;
+      return [...activePanel.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')]
         .filter(element => !element.disabled && !element.hidden && element.offsetParent !== null);
     }
     function onKeydown(event) {
-      if (panel.hidden) return;
-      if (event.key === 'Escape') { event.preventDefault(); close(); return; }
+      if (panel.hidden && friendsPanel.hidden) return;
+      if (event.key === 'Escape') { event.preventDefault(); if(!friendsPanel.hidden)closeFriends();else close(); return; }
       if (event.key !== 'Tab') return;
       const items = focusables();
       if (!items.length) return;
@@ -267,11 +309,15 @@
     let wasAuthenticated = false;
     const unsubscribeAccount = account.subscribe(snapshot => {
       const authenticated = snapshot.status === 'authenticated' && snapshot.userId;
+      guestLogin.hidden=Boolean(authenticated);
+      loginLink.hidden=Boolean(authenticated);
+      const success=doc.getElementById('login-success');if(loginPage&&success)success.hidden=!authenticated;
+      const recovery=doc.getElementById('login-recovery');if(loginPage&&recovery)recovery.hidden=!(authenticated&&new URLSearchParams(root.location.search).get('account')==='recovery');
       guest.hidden = Boolean(authenticated);
       profile.hidden = !authenticated;
       reset.element.hidden = !authenticated;
       if (!authenticated && wasAuthenticated) {
-        signIn.element.hidden = false; signUp.element.hidden = false; recover.element.hidden = true;
+        loginMode(false);
         signIn.element.reset(); signUp.element.reset(); recover.element.reset(); message('');
       }
       wasAuthenticated = Boolean(authenticated);
@@ -283,13 +329,13 @@
           : snapshot.status === 'error' ? 'Contas indisponíveis agora. Você continua como convidado.'
           : snapshot.status === 'loading' ? 'Verificando sua sessão…'
           : 'Convidado — preferências salvas neste dispositivo.';
-        trigger.textContent = 'Entrar';
+        trigger.textContent = '⚙ Configurações';
         renderedUserId = null;
         return;
       }
       status.textContent = 'Conta @' + snapshot.profile.username;
       renderPhoto(snapshot.profile);
-      trigger.textContent = snapshot.profile.displayName || '@' + snapshot.profile.username;
+      trigger.textContent = '⚙ ' + (snapshot.profile.displayName || 'Configurações');
       if (renderedUserId !== snapshot.userId) {
         renderedUserId = snapshot.userId;
         profileDisplay.input.value = snapshot.profile.displayName;
@@ -305,7 +351,10 @@
         unsubscribePreferences();
         unsubscribeAccount();
         friendsUI?.destroy();
+        socialUI?.destroy();backgroundStore?.dispose();unsubscribeBackground?.();
+        root.removeEventListener?.('campos-social-inbox',onInbox);
         panel.remove();
+        friendsPanel.remove();navigation.remove();
         trigger.remove();
       }
     };

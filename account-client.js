@@ -7,7 +7,7 @@
   const SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js';
   const THEMES = ['green','purple','blue','cyan','teal','yellow','orange','red','pink','gray'];
   const AVATARS = ['gamepad','headset','fox','cat','robot','rocket','ghost','panda'];
-  const RPCS = ['save_my_profile','save_my_preferences','find_profile','register_call_identity','resolve_call_identity','revoke_my_call_identity','list_my_friends','request_friend','respond_friend'];
+  const RPCS = ['save_my_profile','save_my_preferences','find_profile','register_call_identity','resolve_call_identity','revoke_my_call_identity','list_my_friends','request_friend','respond_friend','get_my_background','save_my_background','social_heartbeat','social_admit_member','social_remove_member','social_leave','social_send','social_respond','social_join','social_consume_ticket','social_guest_control','list_social_calls'];
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const AVATAR_PATH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(webp|jpg|png)$/;
   const AVATAR_TYPES = ['image/jpeg','image/png','image/webp'];
@@ -35,7 +35,7 @@
     } catch { return null; }
   }
   function callbackURL(recovery=false) {
-    const url = new URL('index.html',root.location?.href || 'http://localhost:8000/');
+    const url = new URL('login.html',root.location?.href || 'http://localhost:8000/');
     if (recovery) url.searchParams.set('account','recovery');
     return url.href;
   }
@@ -156,7 +156,7 @@
       alive();
       if (!RPCS.includes(name)) throw failure('INVALID_ACTION');
       await ensureClient();
-      const publicLookup=name==='resolve_call_identity';
+      const publicLookup=['resolve_call_identity','social_guest_control','social_consume_ticket'].includes(name);
       const bound=publicLookup && snapshot.status!=='authenticated' ? null : await access(options.expectedUserId);
       const version=bound?.version ?? generation;
       try {

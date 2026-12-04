@@ -44,13 +44,13 @@ test('accounts: signup normalizes username and returns email confirmation withou
   assert.equal(result.confirmationRequired,true);assert.equal(account.getSnapshot().status,'confirmation-required');assert.equal(account.getSnapshot().userId,null);
   const call=h.state.calls.find(item=>item.path==='/auth/v1/signup');
   assert.equal(call.body.data.username,'roger_1'); assert.equal(call.body.data.display_name,'Roger');
-  assert.equal(call.query.redirect_to,'https://campos3636.github.io/conecta/index.html');
+  assert.equal(call.query.redirect_to,'https://campos3636.github.io/conecta/login.html');
   assert.equal(JSON.stringify(account.getSnapshot()).includes('Test-password'),false);
 });
 test('accounts: reset email returns to a real GitHub Pages recovery URL',async t=>{
   const h=createAccountHarness(),account=service(t,h);await account.start();await account.requestPasswordReset('a@calls.example.invalid');
   const request=h.state.calls.find(item=>item.path==='/auth/v1/recover');
-  assert.equal(request.query.redirect_to,'https://campos3636.github.io/conecta/index.html?account=recovery');
+  assert.equal(request.query.redirect_to,'https://campos3636.github.io/conecta/login.html?account=recovery');
 });
 test('accounts: password recovery updates the verified owner without publishing the password',async t=>{
   const h=createAccountHarness();await h.seed('A');const account=service(t,h);await account.start();

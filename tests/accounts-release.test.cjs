@@ -9,12 +9,12 @@ before(()=>harness.start());after(()=>harness.stop());
 const root=path.join(__dirname,'..');
 test('accounts release: complete static assets share the final combined version',async t=>{
   const page=await harness.client(t);
-  for(const file of ['index.html','sala.html']){
+  for(const file of ['index.html','sala.html','login.html']){
     const text=fs.readFileSync(path.join(root,file),'utf8');
     const assets=[...text.matchAll(/(?:src|href)="([^"#]+\.(?:js|css)(?:\?[^\"]*)?)"/g)].map(match=>match[1]).filter(url=>!url.startsWith('https:'));
-    assert.ok(assets.length>=10);
+    assert.ok(assets.length>=8);
     for(const asset of assets){
-      assert.equal(new URL(asset,'https://example.invalid/').searchParams.get('v'),'connection-quality-1',asset);
+      assert.equal(new URL(asset,'https://example.invalid/').searchParams.get('v'),'social-ui-1',asset);
       assert.equal((await page.request.get(harness.baseURL+'/'+asset)).status(),200,asset);
     }
   }

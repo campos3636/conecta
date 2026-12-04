@@ -2,6 +2,14 @@
 
 Protótipo de chamadas de vídeo em grupo com até 10 participantes e compartilhamento de tela.
 
+## Perfil e amigos
+
+**Entrar / Criar conta** abre uma página própria. **Configurações** abre uma janela central com perfil, cores, avisos e seis fundos locais; **Amigos** abre outra janela para amizades, presença e convites.
+
+Somente amigos aceitos veem que você está em chamada. Qualquer participante com conta pode convidar seus amigos ou aprovar pedidos de entrada, inclusive quando o anfitrião é convidado. O amigo recebe um botão **Entrar na chamada**; o código só é fornecido após autorização. Convites expiram em dez minutos, o ticket de entrada em dois minutos e a presença em até 90 segundos sem renovação. A janela do site precisa permanecer aberta para receber atualizações.
+
+Entradas por link continuam disponíveis, e o limite de dez pessoas continua sendo conferido pelo anfitrião. Os convites não transformam links existentes em salas privadas. Não são abertas conexões adicionais de mídia para presença ou convites.
+
 ## Executar
 
 Na pasta do projeto, execute `node server.js` e acesse `http://localhost:8000` em um navegador moderno. Crie uma sala, escolha seu nome, ícone e microfone e compartilhe o convite. O microfone requer autorização; a câmera só é solicitada quando você decide ligá-la. Cada participante precisa abrir o aplicativo em um endereço acessível no seu próprio dispositivo; para acesso pela internet, publique os arquivos em um servidor HTTPS. Câmera, microfone e tela exigem HTTPS ou localhost.

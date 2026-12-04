@@ -1,0 +1,26 @@
+const {test,before,after}=require('node:test');
+const assert=require('node:assert/strict');
+const {createCallHarness}=require('./helpers/calls.cjs');
+const h=createCallHarness();before(()=>h.start());after(()=>h.stop());
+test('social UI exposes a dedicated login page, centered settings and independent friends window',async t=>{
+  const page=await h.client(t);
+  await page.locator('#login-link').waitFor();
+  assert.equal(await page.locator('#login-link').getAttribute('href'),'login.html');
+  await page.locator('#account-open').click();
+  assert.equal(await page.locator('#account-signin').count(),0,'No login form hidden in settings');
+  assert.equal(await page.locator('[data-background-choice]').count(),6);
+  await page.locator('[data-background-choice=stars]').click();
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.background),'stars');
+  await page.locator('#account-close').click();
+  await page.locator('#friends-open').click();
+  assert.equal(await page.locator('#friends-panel').isVisible(),true);
+  assert.equal(await page.locator('#account-panel').isVisible(),false);
+  await page.keyboard.press('Escape');assert.equal(await page.locator('#friends-panel').isVisible(),false);
+  await page.locator('#login-link').click();await page.waitForURL('**/login.html');
+  await page.locator('#account-signin').waitFor({state:'visible'});
+  assert.equal(await page.locator('#account-signup').isVisible(),false);
+  await page.locator('.login-tabs').getByRole('button',{name:'Criar conta',exact:true}).click();
+  assert.equal(await page.locator('#account-signup').isVisible(),true);
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+});

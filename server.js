@@ -7,6 +7,9 @@ const files = { '/': ['index.html', 'text/html; charset=utf-8'], '/sala.html': [
 files['/friends.js'] = ['friends.js', 'text/javascript; charset=utf-8'];
 files['/call-notifications.js'] = ['call-notifications.js', 'text/javascript; charset=utf-8'];
 files['/connection-quality.js'] = ['connection-quality.js', 'text/javascript; charset=utf-8'];
+files['/login.html'] = ['login.html','text/html; charset=utf-8'];
+for(const file of ['login-page.js','backgrounds.js','social-calls.js'])files['/'+file]=[file,'text/javascript; charset=utf-8'];
+files['/social-ui.css']=['social-ui.css','text/css; charset=utf-8'];
 http.createServer((req, res) => {
   const file = files[new URL(req.url, 'http://localhost').pathname];
   if (!file) { res.writeHead(404); res.end('Not found'); return; }

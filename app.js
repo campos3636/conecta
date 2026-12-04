@@ -36,6 +36,9 @@ const profiles = new Map();
 const verifiedProfiles = new Map(), identityAttempts = new Map();
 const connectionMonitors = new Map();
 let callIdentity = null, localIdentityReference = null;
+let socialCalls=null,socialHostSecret=null;
+let socialJoinTicket=new URLSearchParams(location.search).get('social');
+if(socialJoinTicket){const clean=new URL(location.href);clean.searchParams.delete('social');history.replaceState(null,'',clean.href);}
 const AVATARS = [
   {id:'gamepad', icon:'🎮', name:'Controle'}, {id:'headset', icon:'🎧', name:'Fone'},
   {id:'fox', icon:'🦊', name:'Raposa'}, {id:'cat', icon:'🐱', name:'Gato'},
@@ -90,7 +93,7 @@ function resolveParticipantIdentity(id, reference) {
   Promise.race([callIdentity.resolve(reference,id),timeout]).then(profile => {
     if (peer !== activePeer || !members.has(id) || identityAttempts.get(id) !== attempt) return;
     identityAttempts.delete(id);
-    if (profile) verifiedProfiles.set(id,profile);
+    if (profile) { verifiedProfiles.set(id,profile); if(isHost&&id!==peer.id)void admitSocialMember(id,reference,activePeer); }
     else { verifiedProfiles.delete(id); notice('Conta não verificada agora. A chamada continua como convidado.'); }
     refreshParticipant(id);
   }).finally(() => clearTimeout(timer));
@@ -101,6 +104,16 @@ async function registerLocalIdentity() {
   const reference = await callIdentity.begin(activePeer.id);
   if (peer !== activePeer) return;
   localIdentityReference = reference; publishProfile();
+  if(reference&&selfAdmitted)void syncSocialRoom();
+}
+async function admitSocialMember(id,reference,activePeer=peer){
+  try{const admitted=await socialCalls?.admit(reference);if(admitted&&peer===activePeer&&profiles.get(id)?.reference===reference)connections.get(id)?.send({type:'social-admitted'});}catch{}
+}
+async function syncSocialRoom(){
+  const activePeer=peer,reference=localIdentityReference;
+  if(!activePeer||(!reference&&!isHost)||!selfAdmitted)return;
+  const ready=await socialCalls?.begin({reference,roomCode,hosting:isHost,hostSecret:socialHostSecret});
+  if(ready&&peer===activePeer&&isHost)for(const id of verifiedProfiles.keys())if(id!==peer.id)void admitSocialMember(id,profiles.get(id)?.reference,activePeer);
 }
 function publishProfile() {
   if (!peer) return;
@@ -483,6 +496,7 @@ function sendChat(kind, content) {
   renderChat(message, true); return true;
 }
 function removeMember(id) {
+  if(isHost)void socialCalls?.remove(profiles.get(id)?.reference).catch(()=>{});
   membershipNotifier?.memberLeft(id);
   verifiedProfiles.delete(id); identityAttempts.delete(id);
   const pending = pendingMediaCalls.get(id); if (pending) { clearTimeout(pending.timer); pendingMediaCalls.delete(id); pending.call.close(); }
@@ -491,8 +505,8 @@ function removeMember(id) {
 }
 function handleHostConnection(conn) {
   const acceptingPeer=peer;
-  let admitted = false;
-  conn.on('data', data => {
+  let admitted = false,checkingTicket=false;
+  conn.on('data', async data => {
     if (!peer || peer!==acceptingPeer || !isHost) return;
     if (admitted) {
       if (data?.type === 'profile') { setProfile(conn.peer, data.profile); broadcast({type:'profile', id:conn.peer, profile:profiles.get(conn.peer)}); }
@@ -503,7 +517,14 @@ function handleHostConnection(conn) {
       return;
     }
     if (data?.type !== 'join') return;
+    if(checkingTicket)return;
     if (data.mediaProtocol !== CamposMediaLink.protocol) { conn.send({type:'upgrade-required'}); setTimeout(() => conn.close(), 500); return; }
+    if(data.socialTicket){
+      checkingTicket=true;let valid=false;
+      try{valid=await account.rpc('social_consume_ticket',{ticket:data.socialTicket,reference:data.profile?.reference,peer_id:conn.peer,room_code:roomCode,host_secret:socialHostSecret},{expectedUserId:account.getSnapshot().userId});}catch{}
+      checkingTicket=false;if(peer!==acceptingPeer||!isHost||conn.open===false)return;
+      if(!valid){conn.send({type:'invitation-invalid'});setTimeout(()=>conn.close(),500);return;}
+    }
     if (typeof data.browserId !== 'string' || !data.browserId || Array.from(memberIds.values()).includes(data.browserId)) { conn.send({type:'duplicate'}); setTimeout(() => conn.close(), 500); return; }
     if (members.size >= MAX) { conn.send({type:'full'}); setTimeout(() => conn.close(), 500); return; }
     admitted = true; connections.set(conn.peer, conn); members.set(conn.peer, String(data.name || 'Participante').slice(0,30)); memberIds.set(conn.peer, data.browserId);
@@ -518,9 +539,11 @@ function handleHostConnection(conn) {
 }
 function setupClient(conn) {
   hostConnection = conn;
-  conn.on('open', () => conn.send({type:'join', name:userName, browserId, profile:localProfile(),mediaProtocol:CamposMediaLink.protocol}));
+  conn.on('open', () => conn.send({type:'join', name:userName, browserId, profile:localProfile(),socialTicket:socialJoinTicket||null,mediaProtocol:CamposMediaLink.protocol}));
   conn.on('data', data => {
     if (hostConnection !== conn || !peer) return;
+    if(data?.type==='social-admitted')void syncSocialRoom();
+    if(data?.type==='invitation-invalid'){alert('O convite expirou ou não pertence à sua conta. Peça outro convite ao seu amigo.');leave();}
     if (data?.type === 'full') { alert('Esta sala já atingiu o limite de 10 pessoas.'); leave(); }
     if (data?.type === 'duplicate') { alert('Este ID já está participando da sala.'); leave(); }
     if (data?.type === 'upgrade-required') { alert('Atualize a página antes de entrar. Esta sala usa uma nova versão da chamada.'); leave(); }
@@ -529,6 +552,7 @@ function setupClient(conn) {
       for (const [id, name] of data.members) members.set(id, name);
       if (Array.isArray(data.profiles)) for (const [id, profile] of data.profiles) setProfile(id, profile);
       updateCount(); showMeeting();
+      socialJoinTicket=null;
       for (const [id] of members) if (id !== peer.id) { if (pendingMediaCalls.has(id)) acceptPendingMedia(id); else { const pack = outgoingPack(); const call = peer.call(id, pack.stream, {metadata:{mediaProtocol:CamposMediaLink.protocol},sdpTransform:preferScreenVP8}); if (call) setupCall(call, pack); } }
     }
     if (data?.type === 'member') { const existed=members.has(data.id); members.set(data.id, data.name); setProfile(data.id, data.profile); acceptPendingMedia(data.id); updateCount(); if(!existed)membershipNotifier?.memberJoined(data.id); }
@@ -540,7 +564,7 @@ function setupClient(conn) {
   conn.on('error', () => { if (hostConnection === conn) notice('Conexão com o anfitrião interrompida.'); });
 }
 let selfAdmitted=false;
-function showMeeting() { $('welcome').hidden = true; $('meeting').hidden = false; $('room-code').textContent = roomCode; videoTile(peer.id, userName, localStream, true); if(!selfAdmitted){selfAdmitted=true;membershipNotifier?.begin(crypto.randomUUID(),peer.id);membershipNotifier?.admitSelf([...members.keys()]);} renderConnectionQuality();window.scrollTo(0, 0); }
+function showMeeting() { $('welcome').hidden = true; $('meeting').hidden = false; $('room-code').textContent = roomCode; videoTile(peer.id, userName, localStream, true); if(!selfAdmitted){selfAdmitted=true;membershipNotifier?.begin(crypto.randomUUID(),peer.id);membershipNotifier?.admitSelf([...members.keys()]);} if(localIdentityReference||isHost)void syncSocialRoom();renderConnectionQuality();window.scrollTo(0, 0); }
 async function start(host) {
   void notificationPlayer?.unlock();
   if (starting || peer) return;
@@ -564,8 +588,14 @@ async function start(host) {
     $('camera').disabled = false; $('camera').textContent = '▣ Ligar câmera';
     // BUNDLE puts all reserved RTP tracks and the media control channel on the
     // same ICE transport. No account or new relay service is added here.
-    isHost = host; const activePeer = new Peer(host ? 'conecta-room-' + roomCode : undefined, {config:{bundlePolicy:'max-bundle',iceServers:[{urls:'stun:stun.l.google.com:19302'}]}}); peer = activePeer;
-    peer.on('open', id => { if (peer !== activePeer) return; members.set(id, userName); memberIds.set(id, browserId); setProfile(id, localProfile()); if (host) { updateCount(); showMeeting(); } else setupClient(peer.connect('conecta-room-' + roomCode, {reliable:true})); void registerLocalIdentity(); });
+    isHost = host;socialHostSecret=host?crypto.randomUUID():null; const activePeer = new Peer(host ? 'conecta-room-' + roomCode : undefined, {config:{bundlePolicy:'max-bundle',iceServers:[{urls:'stun:stun.l.google.com:19302'}]}}); peer = activePeer;
+    peer.on('open', async id => {
+      if(peer!==activePeer)return;members.set(id,userName);memberIds.set(id,browserId);setProfile(id,localProfile());
+      if(host){updateCount();showMeeting();}
+      if(socialJoinTicket){await registerLocalIdentity();if(peer!==activePeer)return;if(!localIdentityReference){alert('Entre na sua conta antes de usar este convite.');leave();return;}}
+      if(!host)setupClient(peer.connect('conecta-room-'+roomCode,{reliable:true}));
+      if(!socialJoinTicket)void registerLocalIdentity();
+    });
     peer.on('connection', conn => { if (peer === activePeer && isHost) handleHostConnection(conn); else conn.close(); });
     peer.on('call', call => { if (peer !== activePeer || !localStream) { call.close(); return; } incomingMediaCall(call); });
     peer.on('error', err => { if (peer !== activePeer) return; console.error(err); alert(err.type === 'peer-unavailable' ? 'Sala não encontrada ou participante indisponível.' : 'Erro de conexão: ' + err.type); if ($('meeting').hidden) leave(); else notice('Erro de conexão: ' + err.type); });
@@ -647,6 +677,7 @@ async function startScreen(compatible = false, preferredSurface = 'monitor') {
   if (displayStream === stream && stream) for (const link of mediaLinks.values()) link.setScreen(stream, screenSession).catch(err => link.callbacks.onError(err));
 }
 function leave({explicit=false,reason='room-ended'}={}) {
+  void socialCalls?.end();
   membershipNotifier?.end({explicit,reason:selfAdmitted?reason:'cancelled'});selfAdmitted=false;
   for(const monitor of connectionMonitors.values())monitor.dispose();connectionMonitors.clear();
   void callIdentity?.end(); localIdentityReference = null; verifiedProfiles.clear(); identityAttempts.clear();
@@ -695,7 +726,7 @@ $('notice').after(diagnostics);
 function screenDiagnosticReport() {
   const settings = displayStream?.getVideoTracks()[0]?.getSettings();
   const entries = map => Array.from(map, ([id, health]) => ({participant:members.get(id) || 'Participante',status:health.status,confirmed:health.confirmed === true || health.received === true,compatible:health.compatible,limitsApplied:health.limitsApplied === true,retries:health.retries ?? health.attempt,hasAudio:health.hasAudio === true,audioStats:health.audioStats || null,stats:health.stats || null}));
-  return {version:'connection-quality-1',transport:'shared-media',browser:navigator.userAgent,connections:Array.from(connectionMonitors,([id,monitor])=>({participant:members.get(id)||'Participante',...monitor.getSnapshot()})),capture:settings ? {width:settings.width,height:settings.height,frameRate:settings.frameRate,displaySurface:settings.displaySurface || null,preferredSurface:captureRequest?.preferredSurface,audio:captureAudioInfo()} : null,playback:{audioContext:audioContext?.state || 'not-created'},sending:entries(screenSendHealth),receiving:entries(screenReceiveHealth)};
+  return {version:'social-ui-1',transport:'shared-media',browser:navigator.userAgent,connections:Array.from(connectionMonitors,([id,monitor])=>({participant:members.get(id)||'Participante',...monitor.getSnapshot()})),capture:settings ? {width:settings.width,height:settings.height,frameRate:settings.frameRate,displaySurface:settings.displaySurface || null,preferredSurface:captureRequest?.preferredSurface,audio:captureAudioInfo()} : null,playback:{audioContext:audioContext?.state || 'not-created'},sending:entries(screenSendHealth),receiving:entries(screenReceiveHealth)};
 }
 $('audio-playback-resume').onclick = async () => { try { await audioContext?.resume(); renderScreenDiagnostics(); } catch { notice('O navegador não liberou a reprodução. Confira o volume do site e tente interagir com o controle de volume da transmissão.'); } };
 $('screen-diagnostics-copy').onclick = async () => {
@@ -785,7 +816,11 @@ else {
 // Accounts and preferences are additive: the media connection never waits for
 // them, and any account failure leaves a fully working guest call.
 const account = window.CamposAccount?.createService({config:window.CAMPOS_ACCOUNTS_CONFIG || {}});
-if (account && window.CamposCallIdentity) callIdentity = window.CamposCallIdentity.create({account,onReference:(reference,actualPeerId)=>{if(peer?.id===actualPeerId){localIdentityReference=reference;publishProfile();}}});
+if(account&&window.CamposSocialCalls)socialCalls=window.CamposSocialCalls.get(account);
+if (account && window.CamposCallIdentity) callIdentity = window.CamposCallIdentity.create({account,onReference:(reference,actualPeerId)=>{if(peer?.id===actualPeerId){localIdentityReference=reference;publishProfile();void syncSocialRoom();}}});
+window.addEventListener('campos-social-resync',()=>{if(peer)publishProfile();});
+window.addEventListener('campos-before-social-join',()=>{if(peer)leave({explicit:true,reason:'user'});});
+window.addEventListener('pagehide',()=>{void socialCalls?.end();});
 const preferences = window.CamposPreferences?.createStore({
   storage:safeStorage,
   writeRemote:(userId, patch) => account.savePreferences(patch,{expectedUserId:userId})
