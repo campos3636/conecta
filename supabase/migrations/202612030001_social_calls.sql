@@ -19,7 +19,7 @@ end;$$;
 
 create table calls_private.social_rooms(
   id uuid primary key default gen_random_uuid(),room_code text unique not null check(room_code ~ '^[a-z0-9]{1,32}$'),
-  host_user uuid not null references auth.users(id) on delete cascade,host_reference uuid not null,
+  host_user uuid references auth.users(id) on delete cascade,host_reference uuid not null,host_capability uuid,
   expires_at timestamptz not null
 );
 create table calls_private.social_presence(
@@ -54,7 +54,7 @@ create function calls_private.active_social_room(actor uuid) returns uuid langua
     and exists(select 1 from calls_private.call_identities i where i.reference=p.reference and i.user_id=actor and i.expires_at>clock_timestamp());
 $$;
 
-create function public.social_heartbeat(reference uuid,room_code text,hosting boolean default false) returns uuid
+create function public.social_heartbeat(reference uuid,room_code text,hosting boolean default false,host_secret uuid default null) returns uuid
 language plpgsql security definer set search_path='' as $$
 declare actor uuid:=calls_private.require_user();identity_peer text;current_room calls_private.social_rooms;
 begin
@@ -65,8 +65,8 @@ begin
     if identity_peer<>'conecta-room-'||$2 then raise exception 'INVALID_ACTION';end if;
     delete from calls_private.social_rooms r where r.id in(select old.id from calls_private.social_rooms old where old.expires_at<clock_timestamp() limit 50);
     insert into calls_private.social_rooms(room_code,host_user,host_reference,expires_at) values($2,actor,$1,clock_timestamp()+interval '90 seconds')
-      on conflict(room_code) do update set host_reference=excluded.host_reference,expires_at=excluded.expires_at
-      where social_rooms.host_user=actor returning * into current_room;
+      on conflict on constraint social_rooms_room_code_key do update set host_user=excluded.host_user,host_reference=excluded.host_reference,expires_at=excluded.expires_at
+      where social_rooms.host_user=actor or social_rooms.host_capability=$4 returning * into current_room;
     if not found then raise exception 'INVALID_ACTION';end if;
     insert into calls_private.social_presence values(actor,current_room.id,$1,clock_timestamp()+interval '90 seconds')
       on conflict(user_id) do update set room_id=excluded.room_id,reference=excluded.reference,expires_at=excluded.expires_at;
@@ -149,19 +149,19 @@ begin
   if not found then raise exception 'INVALID_ACTION';end if;
   update calls_private.social_actions set state='approved' where id=$1;
   insert into calls_private.social_tickets(action_id,target_user,expires_at) values($1,actor,clock_timestamp()+interval '2 minutes')
-    on conflict(action_id) do update set expires_at=excluded.expires_at where social_tickets.used_at is null returning id into ticket;
+    on conflict on constraint social_tickets_action_id_key do update set expires_at=excluded.expires_at where social_tickets.used_at is null returning id into ticket;
   if ticket is null then raise exception 'INVALID_ACTION';end if;
   return jsonb_build_object('room_code',room.room_code,'ticket',ticket);
 end;$$;
 
-create function public.social_consume_ticket(ticket uuid,reference uuid,peer_id text,room_code text) returns boolean
+create function public.social_consume_ticket(ticket uuid,reference uuid,peer_id text,room_code text,host_secret uuid default null) returns boolean
 language plpgsql security definer set search_path='' as $$
-declare actor uuid:=calls_private.require_user();target calls_private.social_tickets;action calls_private.social_actions;sponsor uuid;room calls_private.social_rooms;
+declare actor uuid:=auth.uid();target calls_private.social_tickets;action calls_private.social_actions;sponsor uuid;room calls_private.social_rooms;
 begin
   select t.* into target from calls_private.social_tickets t where t.id=$1 for update;
   if not found or target.used_at is not null or target.expires_at<=clock_timestamp() then return false;end if;
   select a.* into action from calls_private.social_actions a where a.id=target.action_id;
-  select r.* into room from calls_private.social_rooms r where r.id=action.room_id and r.host_user=actor and r.room_code=$4 and r.expires_at>clock_timestamp();
+  select r.* into room from calls_private.social_rooms r where r.id=action.room_id and (r.host_user=actor or r.host_capability=$5) and r.room_code=$4 and r.expires_at>clock_timestamp();
   sponsor:=case when action.kind='request' then action.to_user else action.from_user end;
   if room.id is null or action.state<>'approved' or action.expires_at<=clock_timestamp()
     or not calls_private.are_friends(target.target_user,sponsor) or calls_private.active_social_room(sponsor) is distinct from room.id
@@ -187,7 +187,38 @@ begin
   return jsonb_build_object('friends',friends,'actions',actions,'in_call',calls_private.active_social_room(actor) is not null);
 end;$$;
 revoke all on function calls_private.are_friends(uuid,uuid),calls_private.active_social_room(uuid) from public,anon,authenticated;
-revoke all on function public.get_my_background(),public.save_my_background(text),public.social_heartbeat(uuid,text,boolean),public.social_admit_member(text,uuid),public.social_remove_member(text,uuid),public.social_leave(uuid),public.social_send(text,text),public.social_respond(uuid,boolean),public.social_join(uuid),public.social_consume_ticket(uuid,uuid,text,text),public.list_social_calls() from public,anon,authenticated;
-grant execute on function public.get_my_background(),public.save_my_background(text),public.social_heartbeat(uuid,text,boolean),public.social_admit_member(text,uuid),public.social_remove_member(text,uuid),public.social_leave(uuid),public.social_send(text,text),public.social_respond(uuid,boolean),public.social_join(uuid),public.social_consume_ticket(uuid,uuid,text,text),public.list_social_calls() to authenticated;
+-- A guest host controls only its own random room through a private capability.
+-- This capability never appears in friend lists, peer packets, URLs or diagnostics.
+create function public.social_guest_control(room_code text,host_secret uuid,reference uuid default null,remove boolean default false,closing boolean default false) returns uuid
+language plpgsql security definer set search_path='' as $$
+declare room calls_private.social_rooms;target uuid;headers jsonb;source text;
+begin
+  if $1 is null or $1 !~ '^[a-z0-9]{1,32}$' or $2 is null then raise exception 'INVALID_ACTION';end if;
+  select r.* into room from calls_private.social_rooms r where r.room_code=$1 for update;
+  if found and room.expires_at<=clock_timestamp() then delete from calls_private.social_rooms where id=room.id;room:=null;end if;
+  if room.id is null then
+    if $3 is not null or $4 or $5 then raise exception 'INVALID_ACTION';end if;
+    headers:=coalesce(nullif(current_setting('request.headers',true),'')::jsonb,'{}'::jsonb);
+    source:=md5(coalesce(headers->>'cf-connecting-ip',headers->>'x-real-ip',split_part(headers->>'x-forwarded-for',',',1),'anonymous'));
+    perform calls_private.limit_request(source,'guest-social-create',30,3600);
+    if (select count(*) from calls_private.social_rooms where host_user is null and expires_at>clock_timestamp())>=1000 then raise exception 'RATE_LIMITED';end if;
+    insert into calls_private.social_rooms(room_code,host_reference,host_capability,expires_at) values($1,$2,$2,clock_timestamp()+interval '90 seconds')
+      returning * into room;
+  elsif room.host_capability is distinct from $2 then raise exception 'INVALID_ACTION';end if;
+  perform calls_private.limit_request($2::text,'guest-social-control',60,60);
+  if $5 then delete from calls_private.social_rooms where id=room.id;return null;end if;
+  update calls_private.social_rooms set expires_at=clock_timestamp()+interval '90 seconds' where id=room.id;
+  if $3 is not null then
+    select i.user_id into target from calls_private.call_identities i where i.reference=$3 and i.expires_at>clock_timestamp();
+    if target is null then raise exception 'INVALID_ACTION';end if;
+    if $4 then delete from calls_private.social_presence p where p.room_id=room.id and p.reference=$3;
+    else insert into calls_private.social_presence values(target,room.id,$3,clock_timestamp()+interval '90 seconds')
+      on conflict(user_id) do update set room_id=excluded.room_id,reference=excluded.reference,expires_at=excluded.expires_at;end if;
+  end if;
+  return room.id;
+end;$$;
+revoke all on function public.get_my_background(),public.save_my_background(text),public.social_heartbeat(uuid,text,boolean,uuid),public.social_admit_member(text,uuid),public.social_remove_member(text,uuid),public.social_leave(uuid),public.social_send(text,text),public.social_respond(uuid,boolean),public.social_join(uuid),public.social_consume_ticket(uuid,uuid,text,text,uuid),public.social_guest_control(text,uuid,uuid,boolean,boolean),public.list_social_calls() from public,anon,authenticated;
+grant execute on function public.get_my_background(),public.save_my_background(text),public.social_heartbeat(uuid,text,boolean,uuid),public.social_admit_member(text,uuid),public.social_remove_member(text,uuid),public.social_leave(uuid),public.social_send(text,text),public.social_respond(uuid,boolean),public.social_join(uuid),public.list_social_calls() to authenticated;
+grant execute on function public.social_guest_control(text,uuid,uuid,boolean,boolean),public.social_consume_ticket(uuid,uuid,text,text,uuid) to anon,authenticated;
 notify pgrst,'reload schema';
 commit;

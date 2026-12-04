@@ -236,3 +236,28 @@ test('background selection belongs to its account and accepts only built-in choi
   assert.equal((await db.A.rpc('save_my_background',{background:'https://evil.example'})).ok,false);
   assert.equal((await db.anonymous.rpc('get_my_background')).ok,false);
 });
+
+test('signed-in participants can invite friends even when the room host is a guest',async()=>{
+  const member=await db.user('guestmember'),friend=await db.user('guestfriend');
+  const request=await member.rpc('request_friend',{target_username:friend.username});
+  assert.equal((await friend.rpc('respond_friend',{relationship_id:request.body.relationship_id,action:'accept'})).ok,true);
+  const code='guest'+crypto.randomUUID().replaceAll('-','').slice(0,12),secret=crypto.randomUUID();
+  const control={room_code:code,host_secret:secret};
+  const created=await db.anonymous.rpc('social_guest_control',control);
+  assert.equal(created.ok,true,JSON.stringify(created.body));
+  const reference=(await member.rpc('register_call_identity',{peer_id:'member-'+crypto.randomUUID()})).body.reference;
+  assert.equal((await db.anonymous.rpc('social_guest_control',{...control,reference})).ok,true);
+  assert.equal((await db.anonymous.rpc('social_guest_control',{...control,host_secret:crypto.randomUUID(),reference})).ok,false,'Room code alone is not host authority');
+  assert.equal((await member.rpc('social_heartbeat',{reference,room_code:code,hosting:false})).ok,true);
+  const invitation=await member.rpc('social_send',{target_username:friend.username,kind:'invite'});
+  assert.equal(invitation.ok,true);
+  const joined=await friend.rpc('social_join',{action_id:invitation.body});
+  assert.equal(joined.ok,true);
+  const actualPeer='guestfriend-'+crypto.randomUUID();
+  const friendReference=(await friend.rpc('register_call_identity',{peer_id:actualPeer})).body.reference;
+  const args={ticket:joined.body.ticket,reference:friendReference,peer_id:actualPeer,room_code:code};
+  assert.equal((await db.anonymous.rpc('social_consume_ticket',args)).body,false,'Anonymous callers without host capability cannot admit');
+  assert.equal((await db.anonymous.rpc('social_consume_ticket',{...args,host_secret:secret})).body,true);
+  await db.anonymous.rpc('social_guest_control',{...control,closing:true});
+  assert.equal((await friend.rpc('list_social_calls')).body.friends[0].in_call,false);
+});
