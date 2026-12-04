@@ -1,4 +1,12 @@
-# Entrega combinada — connection-quality-1
+# Entrega atual — social-ui-1
+
+## Interface e convites
+
+- Login/cadastro/recuperação em `login.html`, com botão explícito no cabeçalho.
+- Configurações e amigos em janelas centrais independentes; seis fundos locais com prévia.
+- Amigos aceitos veem o status de chamada e podem pedir entrada; qualquer participante com conta pode convidar/aprovar seus amigos, inclusive em salas de anfitrião convidado.
+- O destinatário entra por botão. Códigos não são enumerados na lista de amigos; tickets temporários são conferidos pelo anfitrião contra o peer real.
+- Migração aditiva aplicada no projeto exclusivo em 2026-12-04, sem alterar contas existentes. Teste real com duas contas segue sendo validação manual do usuário; testes isolados não o substituem.
 
 ## Disponível sem backend de contas
 

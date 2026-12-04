@@ -17,6 +17,8 @@ No projeto exclusivo, as URLs de produção a permitir são:
 
 - Site URL e confirmação: `https://campos3636.github.io/conecta/index.html`
 - Recuperação: `https://campos3636.github.io/conecta/index.html?account=recovery`
+- Página dedicada de login/confirmação: `https://campos3636.github.io/conecta/login.html`
+- Recuperação pela página dedicada: `https://campos3636.github.io/conecta/login.html?account=recovery`
 
 O login usa e-mail e senha. A confirmação de e-mail permanece obrigatória. O @usuário é reservado de forma única no banco e não é uma forma de descobrir o e-mail de alguém.
 
@@ -40,6 +42,7 @@ Aplicar em ordem, somente no projeto exclusivo vazio na primeira instalação:
 2. `202611280002_avatars.sql`: bucket público `calls-avatars`, limite de 256 KiB, MIME JPEG/PNG/WebP e escrita/exclusão na própria pasta. A listagem não é pública; a visibilidade SQL necessária à exclusão é restrita à operação de excluir.
 3. `202611280003_call_identity.sql`: referências de apresentação ligadas ao peer, renovação a cada cinco minutos e validade de dez minutos.
 4. `202611280004_friends.sql`: solicitações explícitas, acesso somente aos envolvidos e intervalo de 24 horas após recusa/cancelamento.
+5. `202612030001_social_calls.sql`: fundos por conta, presença privada entre amigos e convites/pedidos de entrada temporários. Aprovada para implantação adicional no projeto existente, sem reaplicar as quatro anteriores.
 
 Fotos são públicas por URL conhecida. O cliente rejeita animações, limita a entrada a 5 MiB e recodifica para até 256×256/256 KiB. Isso não transforma o bucket em armazenamento privado.
 
@@ -57,3 +60,5 @@ Não marcar os testes manuais com base em testes automatizados. O projeto `xhdga
 O serviço de e-mail padrão do Supabase é limitado e pode restringir destinatários aos e-mails autorizados da organização. Para cadastros públicos gerais, configurar SMTP próprio e testar a entrega; isso não foi contratado nem configurado automaticamente. Não desativar confirmação de e-mail para contornar essa limitação.
 
 As quatro migrações foram executadas pelo SQL Editor do projeto novo. Não reaplicá-las: alterações futuras precisam de novas migrações aditivas.
+
+A quinta migração foi aplicada em 2026-12-04. Verificação: cinco tabelas novas privadas com RLS e doze funções de fundos/presença/convites. As quatro URLs de retorno acima foram preservadas/configuradas. A chamada atual não é gravada e sua mídia não passa pelo Supabase. Convites/pedidos expiram em dez minutos, tickets em dois minutos e presença em até 90 segundos sem renovação.
