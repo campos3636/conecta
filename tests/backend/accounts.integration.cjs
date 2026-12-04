@@ -187,3 +187,52 @@ test('friend server rate limit and concurrent responses preserve a single legal 
     assert.equal(removed.filter(result=>result.ok).length,1);
   }
 });
+
+test('social calls hide room codes, require admitted membership and bind one-use tickets to actual peer',async()=>{
+  const host=await db.user('socialhost'),member=await db.user('socialmember'),friend=await db.user('socialfriend'),outsider=await db.user('socialother');
+  async function befriend(a,b){const result=await a.rpc('request_friend',{target_username:b.username});assert.equal(result.ok,true);assert.equal((await b.rpc('respond_friend',{relationship_id:result.body.relationship_id,action:'accept'})).ok,true);}
+  await befriend(member,friend);
+  const code='social'+crypto.randomUUID().replaceAll('-','').slice(0,12);
+  const hostIdentity=(await host.rpc('register_call_identity',{peer_id:'conecta-room-'+code})).body.reference;
+  const memberPeer='member-'+crypto.randomUUID(),friendPeer='friend-'+crypto.randomUUID();
+  const memberIdentity=(await member.rpc('register_call_identity',{peer_id:memberPeer})).body.reference;
+  const friendIdentity=(await friend.rpc('register_call_identity',{peer_id:friendPeer})).body.reference;
+  assert.equal((await host.rpc('social_heartbeat',{reference:hostIdentity,room_code:code,hosting:true})).ok,true);
+  assert.equal((await member.rpc('social_heartbeat',{reference:memberIdentity,room_code:code,hosting:false})).ok,false,'Nonmember cannot claim call status');
+  assert.equal((await friend.rpc('social_send',{target_username:member.username,kind:'invite'})).ok,false,'Nonmember cannot invite');
+  assert.equal((await host.rpc('social_admit_member',{room_code:code,reference:memberIdentity})).ok,true);
+  assert.equal((await member.rpc('social_heartbeat',{reference:memberIdentity,room_code:code,hosting:false})).ok,true);
+  const list=await friend.rpc('list_social_calls');
+  assert.equal(list.ok,true);assert.equal(list.body.friends[0].in_call,true);
+  assert.equal(JSON.stringify(list.body).includes(code),false,'Friend sees status, not the room code');
+  assert.equal((await outsider.rpc('list_social_calls')).body.friends.length,0);
+  assert.equal((await db.anonymous.rpc('list_social_calls')).ok,false);
+  const request=await friend.rpc('social_send',{target_username:member.username,kind:'request'});
+  assert.equal(request.ok,true);
+  assert.equal((await friend.rpc('social_join',{action_id:request.body})).ok,false,'Request needs explicit approval');
+  assert.equal((await outsider.rpc('social_respond',{action_id:request.body,approve:true})).ok,false);
+  assert.equal((await member.rpc('social_respond',{action_id:request.body,approve:true})).ok,true,'Admitted nonhost can approve own friend');
+  const join=await friend.rpc('social_join',{action_id:request.body});
+  assert.equal(join.ok,true);assert.equal(join.body.room_code,code);
+  const args={ticket:join.body.ticket,reference:friendIdentity,peer_id:friendPeer,room_code:code};
+  assert.equal((await member.rpc('social_consume_ticket',args)).body,false,'Only actual host consumes tickets');
+  assert.equal((await host.rpc('social_consume_ticket',{...args,peer_id:'forged-peer'})).body,false);
+  assert.equal((await host.rpc('social_consume_ticket',{...args,room_code:'wrongroom'})).body,false);
+  assert.equal((await host.rpc('social_consume_ticket',args)).body,true);
+  assert.equal((await host.rpc('social_consume_ticket',args)).body,false,'Ticket cannot be replayed');
+  const invitation=await member.rpc('social_send',{target_username:friend.username,kind:'invite'});
+  assert.equal(invitation.ok,true);
+  assert.equal((await friend.rpc('social_join',{action_id:invitation.body})).ok,true,'Direct invitation has an enter button without manual URL exchange');
+  await host.rpc('social_remove_member',{room_code:code,reference:memberIdentity});
+  assert.equal((await friend.rpc('list_social_calls')).body.friends[0].in_call,false);
+  assert.equal((await member.rpc('social_heartbeat',{reference:memberIdentity,room_code:code,hosting:false})).ok,false);
+  assert.equal((await friend.rpc('social_join',{action_id:invitation.body})).ok,false,'Departed sponsors invalidate invitations');
+  await host.rpc('social_leave',{reference:hostIdentity});
+});
+test('background selection belongs to its account and accepts only built-in choices',async()=>{
+  assert.equal((await db.A.rpc('save_my_background',{background:'stars'})).body,'stars');
+  assert.equal((await db.A.rpc('get_my_background')).body,'stars');
+  assert.equal((await db.B.rpc('get_my_background')).body,'gamer');
+  assert.equal((await db.A.rpc('save_my_background',{background:'https://evil.example'})).ok,false);
+  assert.equal((await db.anonymous.rpc('get_my_background')).ok,false);
+});
