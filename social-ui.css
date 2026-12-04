@@ -16,8 +16,7 @@
 .background-preview[data-background=grid]{background-image:linear-gradient(#7acdb522 1px,transparent 1px),linear-gradient(90deg,#7acdb522 1px,transparent 1px);background-size:16px 16px}
 .background-preview[data-background=stars]{background-image:radial-gradient(#c8e7ff 1px,transparent 1px),radial-gradient(#adb6e288 1px,transparent 1px);background-size:31px 41px,53px 59px;background-position:0 0,11px 17px}
 .background-preview[data-background=landscape]{background:linear-gradient(155deg,transparent 48%,#2b4753 49%,#14252c 75%),linear-gradient(25deg,#2c5361 40%,transparent 41%),linear-gradient(#121b35,#5c4777)}
-html[data-background]:not([data-background=gamer]) body::before{background-image:none}
-html[data-background=plain] body::before{opacity:0}
+html[data-background=plain] body::before{opacity:0;background-image:none}
 html[data-background=aurora] body::before{opacity:1;background:radial-gradient(ellipse at 10% 15%,color-mix(in srgb,var(--theme-accent) 17%,transparent),transparent 55%),radial-gradient(ellipse at 90% 80%,#8257bd33,transparent 55%);background-attachment:fixed}
 html[data-background=grid] body::before{opacity:.65;background-image:linear-gradient(#8dcbb918 1px,transparent 1px),linear-gradient(90deg,#8dcbb918 1px,transparent 1px);background-size:44px 44px}
 html[data-background=stars] body::before{opacity:.6;background-image:radial-gradient(#c8e7ff 1px,transparent 1px),radial-gradient(#adb6e288 1px,transparent 1px);background-size:97px 113px,151px 167px;background-position:0 0,41px 59px}

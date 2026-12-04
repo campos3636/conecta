@@ -14,7 +14,7 @@ test('accounts release: complete static assets share the final combined version'
     const assets=[...text.matchAll(/(?:src|href)="([^"#]+\.(?:js|css)(?:\?[^\"]*)?)"/g)].map(match=>match[1]).filter(url=>!url.startsWith('https:'));
     assert.ok(assets.length>=8);
     for(const asset of assets){
-      assert.equal(new URL(asset,'https://example.invalid/').searchParams.get('v'),'social-ui-1',asset);
+      assert.equal(new URL(asset,'https://example.invalid/').searchParams.get('v'),asset.startsWith('social-ui.css')?'background-fix-1':'social-ui-1',asset);
       assert.equal((await page.request.get(harness.baseURL+'/'+asset)).status(),200,asset);
     }
   }
